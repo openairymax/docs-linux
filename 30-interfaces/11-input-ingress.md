@@ -139,8 +139,8 @@ GUI 会话的中文输入走 IBus（系统既有闭包），boot TUI 不复用 I
 | 传输 | Unix domain socket，JSON Lines；单连接单会话 |
 | 认证 | `SO_PEERCRED` 取 uid/gid/pid；不在消息里自报身份 |
 | 信任 | 认证通过 → `T1`；`root` 且显式声明 → `T2`，仍需审批高危动作 |
-| 背压 | 单连接未完成请求上限 8；超出 → `-EAGAIN`，不排队到无限 |
-| 幂等 | 相同 `trace_id` 的重试返回同一结果引用，不重复执行 |
+| 背压 | 单连接未完成请求上限 8；超出 → 对新到请求回一行拒绝 JSON（`trace`、`status`、`errno`、`advice`、`detail`，取 `busy`／`-EAGAIN`），不排队到无限；该行写不出去即断开连接 |
+| 幂等 | 相同 `trace_id` 的重试不重复执行；`trace_id` 即结果引用，执行侧按它复用同一次执行的结果 |
 
 ### 3.4 C4 批处理（stdin / 文件）
 
