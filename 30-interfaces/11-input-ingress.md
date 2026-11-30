@@ -363,6 +363,9 @@ pub trait InputSource: Send {
   可同时处理输入与意图。
 - 消息：`open` / `key` / `select` / `commit` / `reset` / `close`，每条带 `session` 与 `seq`。
 - 状态机：`Idle → Composing(preedit) → Selecting(n) → Commit`；`Esc` 回 `Idle` 并清 preedit。
+- 提交语义：只有选中的候选才产生文本；没有候选（前缀未命中或 `ime=no-dict`）时
+  `commit` 为空操作，组合原样保留，**不得回填原始按键**——回填等于一条隐式 ASCII
+  直通，与下一行「直通必须显式切换」冲突。
 - 崩溃恢复：`boot-tui` 保留未提交键的环形缓冲（上限 256 事件），`boot-ime` 重启后按 `seq`
   重放；恢复期状态栏 `ime=recovering`。
 - 超时：单次 `key` 回复 50 ms 未到标记 `ime=slow`，**不回落为英文**；词典缺失报
