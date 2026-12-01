@@ -1027,7 +1027,7 @@ Micro-Supervisor 不做任何"人性化"决策，仅执行冷酷的机制级执�
 
 #### ssot-registry.yaml
 
-**定义**: SSoT v2 机器可读注册表，位于 agent-linux 管理仓根（`agent-linux/ssot-registry.yaml`）。`ssot-registry.yaml` 是全部已登记规则编号（`OS-*-NNN` 格式）的机器可读 Schema，由 `agent-linux/tools/validate-ssot.py` 在 CI 中扫描比对。每 PR + 每 push 触发校验，未登记引用或已登记未引用均为 P0 级违规。
+**定义**: SSoT v2 机器可读注册表，位于 agent-linux 管理仓根（`agent-linux/ssot-registry.yaml`）。`ssot-registry.yaml` 是全部已登记规则编号（`OS-*-NNN` 格式）的机器可读 Schema，由 `agent-linux/tools/governance/validate-ssot.py` 在 CI 中扫描比对。每 PR + 每 push 触发校验，未登记引用或已登记未引用均为 P0 级违规。
 
 **校验逻辑**:
 

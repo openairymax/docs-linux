@@ -25,7 +25,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 ### 1.2 判定逻辑的落点
 
-`.github/workflows/*.yml` 里的每个 step 只有三种形态：`actions/checkout`、`ci/ci.sh <gate>`、`actions/upload-artifact`。只要出现第四种形态（内联 shell 断言），就违反薄壳原则，由 `ci/checks/check-workflows.py` 在 `run-lint` 中拦下。
+`.github/workflows/*.yml` 里的每个 step 只有三种形态：`actions/checkout`、`ci/ci.sh <gate>`、`actions/upload-artifact`。只要出现第四种形态（内联 shell 断言），就违反薄壳原则，由 `ci/checks/check_workflows.py` 在 `run-lint` 中拦下。
 
 因此排障不需要重跑云端 job：同一条 `ci/ci.sh <gate>` 可以在本地对遗留的构建目录复放，这是本文与 70-build-system/03 共同的技术前提。
 
@@ -49,7 +49,9 @@ tools/venv-bootstrap.sh --check             # 只校验不联网，未就绪以 
 
 ---
 
-## 2. 八个 workflow 与生命周期阶段的对应
+## 2. 主要 workflow 与生命周期阶段的对应
+
+下表只列与生命周期阶段直接对应的代表性流水线；条数、全量文件名、触发路径与作业明细一律以 [`.github/workflows/README.md`](../../../agent-linux/.github/workflows/README.md) 为准，本节不写死条数。
 
 | workflow | 触发 | 阻断级别 | 承接的生命周期阶段 |
 |----------|------|---------|------------------|
@@ -72,16 +74,18 @@ workflow 的文件名、职责与 job 明细见 [`.github/workflows/README.md`](
 
 所有门禁只有一个入口：`ci/ci.sh <gate> [args]`，其实现是 `exec bash ci/gates/<gate>.sh "$@"`。`ci/ci.sh --list` 是门禁清单的可执行答案——文档与 `--list` 不一致时，以 `--list` 为准并修文档。
 
-### 3.2 注册门禁（`gates.yaml` v1.9.0，15 项，全部 P0）
+### 3.2 注册门禁（`gates.yaml` v1.11.0，17 项，全部 P0）
 
 | id | 名称 | executor |
 |----|------|----------|
-| `OS-CHK-DOC-01` | Copyright 头部 | `tools/check-copyright.py --root .` |
+| `OS-CHK-DOC-01` | Copyright 头部 | `tools/governance/check-copyright.py --root .` |
 | `OS-CHK-DOC-04` | `[SC]` 头文件清单一致性（五路编译） | `tools/sc-tri-compile/sc_tri_compile.py --check` |
 | `OS-IRON-001` | syscall ABI 稳定性 | `tools/abi-check/abi_check.py --check` |
-| `OS-IRON-015` | SSoT 规则 ID 注册一致性 | `tools/validate-ssot.py . ssot-registry.yaml` |
+| `OS-IRON-015` | SSoT 规则 ID 注册一致性 | `tools/governance/validate-ssot.py . ssot-registry.yaml` |
 | `OS-IRON-009-CODEGEN` | codegen 产物零漂移 | `tools/codegen/run_codegen.py --check` |
 | `OS-IRON-009-DSL` | 策略 DSL 决策表零漂移 | `tools/dsl/dsl_compile.py --check` |
+| `OS-BUILD-WX-TABLE` | W^X 例外表零漂移 | `ci/tools/wx-table-gen.py --check` |
+| `OS-BUILD-UAPI-SNAPSHOT` | `[SC]` UAPI 头文件字节级冻结 | `ci/checks/abi_snapshot.py --check` |
 | `OS-TEST-066` | Airymax 定制 checkpatch 扩展规则 | `kernel/scripts/airy_checkpatch_ext.pl` |
 | `OS-BUILD-MATRIX` | defconfig 构建矩阵一致性 | `tools/defconfig-matrix/defconfig_matrix.py --check` |
 | `OS-BUILD-CI-MATRIX` | CI 编译矩阵一致性 | `tools/ci-matrix/ci_matrix.py --check` |

@@ -88,18 +88,24 @@ CI 覆盖范围遵循 OS-IRON-013（8 架构子仓 + distro 发行版子仓共 9
 
 ### 2.1 workflow 文件布局
 
-所有 GitHub Actions workflow 文件位于 `agent-linux/.github/workflows/`，共 15 条：
+所有 GitHub Actions workflow 文件位于 `agent-linux/.github/workflows/`。**条数不写死在正文里**：全量清单与逐条职责以 [`.github/workflows/README.md`](../../../agent-linux/.github/workflows/README.md) 为准，作业数上限登记在 `ci/baseline/workflow-budgets.txt`。下表按模块列出代表性流水线，作业数一栏与预算文件同源：
 
 | workflow | 触发 | 作业上限 | 承载的验证轴 |
 |----------|------|---------|-------------|
 | `mgmt-verify.yml` | PR | 2 | 治理文件与子模块完整性、子仓 CI 聚合 |
 | `ssot-verify.yml` | PR | 2 | SSoT 规则 ID 语法与文档链接 |
-| `os-chk-verify.yml` | PR | 1 | OS-CHK 统一门禁（含 `ci/lint.sh` 全量自检） |
+| `os-chk-verify.yml` | PR | 3 | OS-CHK 统一门禁、Python 工具链、distro 规则（含 `ci/lint.sh` 全量自检） |
 | `kernel-verify.yml` | PR | 2 | Kbuild 矩阵、checkpatch、sparse、KUnit、kselftest |
 | `airy-verify.yml` | PR | 2 | Airymax 专属代码：4 架构构建与 SPDX 归属 |
 | `c-verify.yml` | PR | 4 | 用户态 C：cloudnative / services / system / tests-linux 各一作业 |
+| `cloudnative-verify.yml` | PR | 4 | 云原生运行期契约：CRD / shim / CNI / supernode 各一作业 |
+| `cognition-verify.yml` | PR | 2 | 认知面两条判据：Thinkdual 与认知数据流 |
+| `security-verify.yml` | PR | 2 | 安全面两条判据：Landlock 沙箱与 Ring/Capability 对账 |
+| `gate-set-verify.yml` | PR / 手动 | 1 | 九门质量门在同一棵树上串行复跑 |
 | `obs-verify.yml` | PR | 4 | 可观测性 P-09~P-12：eBPF 探针 / perf / token / mem 的契约判定与出树构建 |
 | `ops-verify.yml` | PR | 3 | 运维面 P-13~P-15：告警聚合、事件响应、备份恢复 |
+| `agent-verify.yml` | PR | 2 | Agent 运维与记忆运维两条判据 |
+| `station-verify.yml` | PR | 1 | 开发运维工作站面板与权限排序 |
 | `sdk-verify.yml` | PR | 4 | 用户态 SDK：go / python / rust / ts 各一作业 |
 | `tui-verify.yml` | PR | 3 | TUI 工作区：依赖源、宿主判据（含帧预算）、跨架构类型检查 |
 | `tui-input-verify.yml` | PR | 2 | 输入抽象：单测与契约 |
@@ -108,11 +114,11 @@ CI 覆盖范围遵循 OS-IRON-013（8 架构子仓 + distro 发行版子仓共 9
 | `nightly.yml` | 定时 | 2 | nightly 动态验证 |
 | `release.yml` | tag | 2 | 发行组装与发布 |
 
-作业上限登记在 `ci/baseline/workflow-budgets.txt`：内联 `run:` 块只许下调（棘轮），作业数在某个模块新增真实构建面时方可上调并同步登记（例如 `c-verify.yml` 纳入 system 与 tests-linux 的 CMake/CTest 后由 2 升至 4，仍是每模块一作业、总数 <5）；`ci/checks/check-workflows.py` 在每次 PR 双向核对文件集合、内联块与作业数。
+作业上限登记在 `ci/baseline/workflow-budgets.txt`：内联 `run:` 块只许下调（棘轮），作业数在某个模块新增真实构建面时方可上调并同步登记（例如 `c-verify.yml` 纳入 system 与 tests-linux 的 CMake/CTest 后由 2 升至 4，仍是每模块一作业、总数 <5）；`ci/checks/check_workflows.py` 在每次 PR 双向核对文件集合、内联块与作业数。
 
-> **薄壳原则**：15 个 workflow 只做触发、矩阵与环境准备，判定逻辑一律落在 `ci/ci.sh <gate>` 对应的 `ci/gates/*.sh`，这样同一份检查在本地与 CI 完全同源。workflow 内联 `run:` 块与 job 数受 `ci/baseline/workflow-budgets.txt` 约束（内联只许下调，作业数按 §2.6 的构建面规则登记），由 `ci/checks/check-workflows.py` 在每次 PR 强制。
+> **薄壳原则**：workflow 只做触发、矩阵与环境准备，判定逻辑一律落在 `ci/ci.sh <gate>` 对应的 `ci/gates/*.sh`，这样同一份检查在本地与 CI 完全同源。workflow 内联 `run:` 块与 job 数受 `ci/baseline/workflow-budgets.txt` 约束（内联只许下调，作业数按 §2.6 的构建面规则登记），由 `ci/checks/check_workflows.py` 在每次 PR 强制。
 
-> **规划说明**：codegen 一致性不再单列 workflow，作为 OS-CHK 门禁 `OS-IRON-009-CODEGEN` 在 `os-chk-verify.yml` 内执行（设计定义见 [`30-interfaces/06-codegen-pipeline.md`](../30-interfaces/06-codegen-pipeline.md) §7）。coverity-scan / nightly-dynamic-analysis / formal-verification 等独立 workflow 尚未实现，属规划项，不在上述 15 个 workflow 之列；形式化验证相关能力见 §5.4 的"未实现"标注。`image-build.yml` 是发行前门禁而非 PR 门禁，按 `release.yml` 先例申请发布级例外：`assemble` 300 分钟、`accept` 360 分钟；`accept` 的时限由装机腿数与模拟器形态推导（x86_64 三条腿同在一个作业实例内串行，各 80 分钟：U 盘 + BIOS CD-ROM + UEFI CD-ROM，因为只有三条腿全绿才允许发布 ISO；aarch64 无 KVM 时回落 TCG，实测单腿装机已达 7150 秒，故按介质拆成两个作业实例，各自 360 分钟预算、单腿 240 分钟，取装机 9000 秒、冷启动 2400 秒），而非拍定值，设计与验收接线见 [`0.0.3-极境OS任务方案.md`](../../docs-closed/agent-linux-dev/0.0.3-极境OS任务方案.md) §14 §3。
+> **规划说明**：codegen 一致性不再单列 workflow，作为 OS-CHK 门禁 `OS-IRON-009-CODEGEN` 在 `os-chk-verify.yml` 内执行（设计定义见 [`30-interfaces/06-codegen-pipeline.md`](../30-interfaces/06-codegen-pipeline.md) §7）。coverity-scan / nightly-dynamic-analysis / formal-verification 等独立 workflow 尚未实现，属规划项，不在上述 workflow 清单之列；形式化验证相关能力见 §5.4 的"未实现"标注。`image-build.yml` 是发行前门禁而非 PR 门禁，按 `release.yml` 先例申请发布级例外：`assemble` 300 分钟、`accept` 360 分钟；`accept` 的时限由装机腿数与模拟器形态推导（x86_64 三条腿同在一个作业实例内串行，各 80 分钟：U 盘 + BIOS CD-ROM + UEFI CD-ROM，因为只有三条腿全绿才允许发布 ISO；aarch64 无 KVM 时回落 TCG，实测单腿装机已达 7150 秒，故按介质拆成两个作业实例，各自 360 分钟预算、单腿 240 分钟，取装机 9000 秒、冷启动 2400 秒），而非拍定值，设计与验收接线见 [`0.0.3-极境OS任务方案.md`](../../docs-closed/agent-linux-dev/0.0.3-极境OS任务方案.md) §14 §3。
 
 > **内核单次构建**：`image-build.yml` 的 `release_tag` 输入非空时，内核包不再就地构建，而是从该 Release 按架构下载内核包——本腿架构取本架构载荷，x86_64 腿另取其余三个架构用于固件预演——按发行 `.sha256sum` 逐条校验后经 `run-image-ci.sh --kernel-rpms` 交给组装，组装段把内核记为 `reuse`。组装完成后再把载荷清单里的内核包哈希与发行校验和逐条比对，任一不符即判红。镜像与发行资产的内核只允许有一次构建，否则同名包哈希分叉，装机载荷无法用发行校验和核验；下载不全或载荷内核包少于三个同样直接判失败，不回落就地构建。
 
@@ -229,7 +235,7 @@ ci/ci.sh kernel-analyze --kind sparse --log /tmp/sparse.log
 >
 > **为什么拆成八个门禁而不是一个大脚本**：单格失败要能只重跑那一格（矩阵 28 格）；静态检查各自的红线口径不同（checkpatch 只能解析 `total:` 行，sparse 必须限定目标文件，coccinelle 必须收窄 `--dir`），混在一起迟早互相掩盖。
 >
-> **棘轮约束**：`ci/baseline/workflow-budgets.txt` 记录每个 workflow 允许的内联 `run` 块数上限，只许减不许加，由 `ci/checks/check-workflows.py` 在 lint 阶段强制。kernel-verify.yml 已从 10 降到 0，全仓合计 78 → 53。
+> **棘轮约束**：`ci/baseline/workflow-budgets.txt` 记录每个 workflow 允许的内联 `run` 块数上限，只许减不许加，由 `ci/checks/check_workflows.py` 在 lint 阶段强制。kernel-verify.yml 已从 10 降到 0，全仓合计 78 → 53。
 
 > **路径过滤器语义**：kernel 在管理仓中是 **gitlink（submodule 指针）**，父仓无法枚举子仓内部文件，子模块提交上推只会改动 `kernel` 这一条路径本身。因此 `paths` 必须同时列出 `'kernel'` 与 `'kernel/**'`，否则内核更新不会触发任何流水线；同时列出 `ci/gates/kernel-*.sh`，门禁本身改动也要重跑。
 
@@ -645,7 +651,7 @@ KUnit 是 agent-linux 内核态白盒单元测试框架，默认在 UML（User M
     ./tools/testing/kunit/kunit.py run --arch=um --raw_output=kunit \
       --kunitconfig=security/airy 2>&1 | tee "$GITHUB_WORKSPACE/kunit.tap"
 - name: TAP case count monotonic (OS-TEST-012)
-  run: python3 tools/kunit-tap-diff.py --current kunit.tap
+  run: python3 tools/tap/kunit-tap-diff.py --current kunit.tap
 ```
 
 > **次序约束**：`kunit.py` 使用独立的 `O=.kunit` 构建目录，但 kbuild 在检测到源码树存在 in-tree 构建残留时会报 `The source tree is not clean, please run 'make mrproper'`。因此 KUnit 步骤**必须排在 in-tree 内核构建之前**；若反过来，CI 必红。
@@ -763,7 +769,7 @@ SSoT 校验流水线确保全仓 `.md` 文档引用的规则编号与 SSoT 注�
 | 组件 | 路径 | 职责 |
 |------|------|------|
 | YAML Schema | `agent-linux/ssot-registry.yaml`（管理仓根） | 机器可读注册表（全部已登记编号） |
-| Python 校验脚本 | `agent-linux/tools/validate-ssot.py` | 扫描 .md + 比对 YAML |
+| Python 校验脚本 | `agent-linux/tools/governance/validate-ssot.py` | 扫描 .md + 比对 YAML |
 | CI workflow | `agent-linux/.github/workflows/ssot-verify.yml` | 每 PR + 每 push 触发 |
 
 ### 6.2 校验逻辑
@@ -785,7 +791,7 @@ on:
     paths:
       - '**/*.md'
       - 'ssot-registry.yaml'
-      - 'agent-linux/tools/validate-ssot.py'
+      - 'agent-linux/tools/governance/validate-ssot.py'
   push:
     branches: [main, develop]
 
@@ -800,7 +806,7 @@ jobs:
         run: pip install pyyaml
       - name: Validate rule IDs against SSoT registry
         run: |
-          python3 agent-linux/tools/validate-ssot.py \
+          python3 agent-linux/tools/governance/validate-ssot.py \
             --md-root . \
             --yaml ssot-registry.yaml \
             --strict
@@ -809,7 +815,7 @@ jobs:
 ### 6.3 校验脚本核心实现（伪代码）
 
 ```python
-# agent-linux/tools/validate-ssot.py（核心逻辑节选）
+# agent-linux/tools/governance/validate-ssot.py（核心逻辑节选）
 import re, sys, yaml
 from pathlib import Path
 
