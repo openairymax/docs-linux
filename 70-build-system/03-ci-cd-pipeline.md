@@ -114,7 +114,7 @@ CI 覆盖范围遵循 OS-IRON-013（8 架构子仓 + distro 发行版子仓共 9
 | `nightly.yml` | 定时 | 2 | nightly 动态验证 |
 | `release.yml` | tag | 2 | 发行组装与发布 |
 
-作业上限登记在 `ci/baseline/workflow-budgets.txt`：内联 `run:` 块只许下调（棘轮），作业数在某个模块新增真实构建面时方可上调并同步登记（例如 `c-verify.yml` 纳入 system 与 tests-linux 的 CMake/CTest 后由 2 升至 4，仍是每模块一作业、总数 <5）；`ci/checks/check_workflows.py` 在每次 PR 双向核对文件集合、内联块与作业数。
+作业上限登记在 `ci/baseline/workflow-budgets.txt`：内联 `run:` 块只许下调（棘轮），作业数在某个模块新增真实构建面时方可上调并同步登记（例如 `c-verify.yml` 纳入 system 与 tests-linux 的 CMake/CTest 后由 2 升至 4，仍是每模块一作业、总数 <5）；`ci/checks/check_workflows.py` 在每次 PR 双向核对文件集合、内联块、作业数与文档清单登记的作业归属。
 
 > **薄壳原则**：workflow 只做触发、矩阵与环境准备，判定逻辑一律落在 `ci/ci.sh <gate>` 对应的 `ci/gates/*.sh`，这样同一份检查在本地与 CI 完全同源。workflow 内联 `run:` 块与 job 数受 `ci/baseline/workflow-budgets.txt` 约束（内联只许下调，作业数按 §2.6 的构建面规则登记），由 `ci/checks/check_workflows.py` 在每次 PR 强制。
 
@@ -365,7 +365,7 @@ jobs:
 - 判据之间串行（后一步读前一步产物）→ 同一作业内的步骤，而不是两个作业加缓存传递；
 - 只有触发时机不同（PR / 定时 / tag / 手动）才拆成不同流水线。
 
-**作业数**：行业没有硬性标准。GitHub Actions 的上限是单 workflow 256 个作业、单作业 6 小时，但上限不是目标。工程上通行的区间是 3–8 个作业/流水线：少于 3 个说明判据没有分层，一处红要等全部步骤跑完才知道；多于 8–10 个则固定成本（检出、子模块、工具链预热）超过判据本身的耗时，部分失败的组合数随之上升，重跑成本变高。本仓 20 条流水线当前作业数为 1–4 个，上限由 `ci/baseline/workflow-budgets.txt` 登记：内联 `run:` 块只许下调；作业数仅在新增真实构建面时上调，且必须同时改预算文件与本节。
+**作业数**：行业没有硬性标准。GitHub Actions 的上限是单 workflow 256 个作业、单作业 6 小时，但上限不是目标。工程上通行的区间是 3–8 个作业/流水线：少于 3 个说明判据没有分层，一处红要等全部步骤跑完才知道；多于 8–10 个则固定成本（检出、子模块、工具链预热）超过判据本身的耗时，部分失败的组合数随之上升，重跑成本变高。本仓现有流水线的作业数为 1–4 个，上限由 `ci/baseline/workflow-budgets.txt` 登记：内联 `run:` 块只许下调；作业数仅在新增真实构建面时上调，且必须同时改预算文件与本节。文档清单里登记的作业名与各 YAML 的 `jobs:` 键由 `ci/checks/check_workflows.py` 逐项对账，作业拆并后表格未同步即判红。
 
 **模块归属**（9 子仓）：
 
@@ -392,6 +392,8 @@ jobs:
 为不可加载、也不进载荷的原型建一条永久红的流水线，只会让"红灯是不是新问题"失去意义。memory 处置为"原型，不参与发行"，其头文件引用路径的构建兼容性由 `$(srctree)` 约定保证（见 [`01-kbuild-system.md`](01-kbuild-system.md) §Kbuild 头文件引用），不另设作业。
 
 security、cognition 与 cloudnative 已进入发行载荷（spec 的 `source-bundle` 与 `%files`），因此各自建立流水线；粒度判据仍是"有可交付制品或独立验证轴才设流水线"，而不是按子仓数量铺开。
+
+`ci` 与 `tools` 不是子仓，不单设流水线：两者的改动分别由 `os-chk-verify`（OS-CHK 执行器与 Python 工具链）、`mgmt-verify`（治理面与叶仓聚合）与 `gate-set-verify`（九门串行复跑）覆盖，触发路径已含 `ci/**` 与 `tools/**`。
 
 ---
 
