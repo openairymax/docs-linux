@@ -145,7 +145,7 @@ airymaxos-base (虚拟组)
 # Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 %global airy_version 1.0.1
-%global airy_release 1
+%{!?airy_release:%global airy_release 1}
 %global kernel_version 6.6.0
 %global kernel_patchlevel 0
 %global sched_cprime_version 1
@@ -196,6 +196,12 @@ Requires:       airymaxos-kernel-core = %{version}-%{release}
 > `%global native %(test "%{_target_cpu}" = "$(uname -m)" && echo 1 || echo 0)` 判定，
 > 并把 `%package`/`%build`/`%install`/`%check`/`%files` 各段一并包在 `%if %{native}` 内；
 > 交叉构建架构上没有可执行的 perf/bpftool，产不出该包。
+
+> **发行号只有一个来源**：`distro/specs/airy-release` 存放当前 RPM 发行号，
+> `distro/scripts/build-rpms.sh` 读取后以 `--define airy_release` 注入全部配方。
+> 配方里的 `%{!?airy_release:%global airy_release 1}` 只是脱离构建驱动时的默认值：
+> 抬号只改这一个文件，所有包的 NEVRA 同步前进，发行包载荷不会因 NEVRA 未变而被
+> 包管理器当成「已安装」跳过。
 
 ### 3.2 %prep 阶段
 
@@ -313,7 +319,7 @@ install -m 644 agentrt-kernel-load-bpf.service \
 ```spec
 # airymaxos-services-cogn.spec —— cogn_d daemon 包
 %global airy_version 1.0.1
-%global airy_release 1
+%{!?airy_release:%global airy_release 1}
 
 Name:           airymaxos-services-cogn
 Version:        %{airy_version}
