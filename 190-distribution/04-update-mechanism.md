@@ -94,6 +94,7 @@ agent-linux（AirymaxOS）更新机制设计旨在为运行中的系统提供安
 | 生成 | `tools/release-engineering/` 的清单生成器，与 `.sha256sum` 同一遍读文件产出 |
 | 可见性 | 只有非 prerelease 的 Release 会被 `/releases/latest/download/` 命中，「未取证不得进 latest」由托管方机械保证，不靠人工置位 |
 | 签名 | 0.0.x 由 HTTPS 保证链路；GPG 随 0.1.x 自有仓库签名一并引入 |
+| 落地域名 | `github.com` 及其资产 CDN `release-assets.githubusercontent.com`、`objects.githubusercontent.com`；取件重定向后的最终地址与清单内的资产地址都按同一集合复核 |
 
 清单按架构分名，同一 Release 页可并存多份：`x86_64` 沿用 `channel.json`，
 其余架构为 `channel-<arch>.json`（`aarch64`、`riscv64`、`loongarch64`）。
