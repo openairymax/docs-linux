@@ -26,7 +26,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 | 术语 | 定义 |
 |------|------|
 | 7 层自动化验证体系 | OS-STD-TOOL-001~161 定义的端到端验证链：L1 编译期检查 / L2 静态分析 / L3 预提交 / L4 CI 门禁 / L5 连接验证 / L6 协议验证 / L7 发布验证 |
-| CI 矩阵 | 配置 × 架构 × 编译器的笛卡尔积构建矩阵（4×4×2−4=28，loongarch+clang 组合整体排除） |
+| CI 矩阵 | 配置 × 架构 × 编译器的笛卡尔积构建矩阵（4×4×2−4=28 个组合；loongarch+clang 四格整体排除，airy_defconfig×gcc 四格由 airy-verify 承担，kernel-verify 展开 24 格） |
 | [SC] 共享契约层 | kernel 与用户态共用的 12 个头文件契约（OS-IRON-014），权威副本位于 `kernel/include/uapi/linux/airymax/` |
 | [SC] 强制 | kernel 侧权威副本 + `mgmt-files` / OS-CHK-DOC-04 / OS-IRON-001 三道门禁（OS-IRON-008） |
 | SSoT | Single Source of Truth，规则编号唯一权威来源（`09-ssot-registry.md`/`.yaml`） |
@@ -201,14 +201,14 @@ kernel 子仓 CI 是全仓最重的管道，承载 Linux 内核基线全套验�
 
 | 阶段 | 工具 | 规则编号 | 阻断 |
 |------|------|---------|------|
-| Kbuild 编译 | `make` + 4 配置矩阵（28 格） | OS-STD-TOOL-161 | 是 |
+| Kbuild 编译 | `make` + 4 配置矩阵（28 组合，kernel-verify 24 格 + airy-verify 4 格） | OS-STD-TOOL-161 | 是 |
 | checkpatch | `scripts/checkpatch.pl --strict` | OS-STD-TOOL-160 | 是 |
 | sparse | `make C=2` + W=2 | OS-STD-TOOL-081-CI | 是 |
 | Coccinelle | `make coccicheck` | L2 静态分析段（OS-STD-TOOL-001~099） | 是 |
 | KUnit | UML + `kunit.py run` | OS-TEST-001~012 | 是 |
 | kselftest | QEMU + TAP 解析 | OS-TEST-013~022 | 是 |
 
-> **job 结构**：kernel-verify.yml 固定 **2 个 job**——`kernel-build`（28 格 Kbuild 编译矩阵）+ `kernel-verify`（静态分析 + 运行时测试），`kernel-verify` 通过 `needs: kernel-build` 串行等待编译矩阵全绿。
+> **job 结构**：kernel-verify.yml 固定 **2 个 job**——`kernel-build`（24 格 Kbuild 编译矩阵）+ `kernel-verify`（静态分析 + 运行时测试），`kernel-verify` 通过 `needs: kernel-build` 串行等待编译矩阵全绿。`airy_defconfig × gcc` 的 4 格由 airy-verify.yml 的 `airy-build` 构建并断言 Airymax 归属；两份工作流触发路径的并集覆盖所有会影响该组合的改动，覆盖范围不变。
 
 #### 门禁分层（2026-10 系统化改造）
 
@@ -233,7 +233,7 @@ ci/ci.sh kernel-analyze --kind sparse --log /tmp/sparse.log
 
 > **次序约束已变成断言**：此前「KUnit 必须早于所有 in-tree 构建」「sparse 依赖参考构建的 `.o`」只存在于 YAML 注释里，步骤一重排就会静默退化成假绿。现在 `kernel-kunit` 检测到源码树已有 `.config` 或 `vmlinux` 即拒绝启动；`kernel-analyze --kind sparse` 找不到已编译的 Airymax 目标文件即判红，而不是「零对象零告警」地通过。
 >
-> **为什么拆成八个门禁而不是一个大脚本**：单格失败要能只重跑那一格（矩阵 28 格）；静态检查各自的红线口径不同（checkpatch 只能解析 `total:` 行，sparse 必须限定目标文件，coccinelle 必须收窄 `--dir`），混在一起迟早互相掩盖。
+> **为什么拆成八个门禁而不是一个大脚本**：单格失败要能只重跑那一格（矩阵 28 组合）；静态检查各自的红线口径不同（checkpatch 只能解析 `total:` 行，sparse 必须限定目标文件，coccinelle 必须收窄 `--dir`），混在一起迟早互相掩盖。
 >
 > **棘轮约束**：`ci/baseline/workflow-budgets.txt` 记录每个 workflow 允许的内联 `run` 块数上限，只许减不许加，由 `ci/checks/check_workflows.py` 在 lint 阶段强制。kernel-verify.yml 已从 10 降到 0，全仓合计 78 → 53。
 
@@ -401,14 +401,14 @@ security、cognition 与 cloudnative 已进入发行载荷（spec 的 `source-bu
 
 ### 3.1 矩阵定义（OS-STD-TOOL-161）
 
-每个 PR 必须通过 **4 配置 × 4 架构 × 2 编译器 − 4（loongarch 暂不支持 clang，该架构的 4 个配置组合整体排除）= 28 配置矩阵** 的 Kbuild 构建。配置/架构/编译器三者皆绿方可合并——`allnoconfig` 暴露 `#ifdef` 错配、`allmodconfig` 暴露符号冲突、`defconfig` 验证默认路径、`airy_defconfig` 验证 Airymax 专属配置闭包。
+每个 PR 必须通过 **4 配置 × 4 架构 × 2 编译器 − 4（loongarch 暂不支持 clang，该架构的 4 个配置组合整体排除）= 28 个组合** 的 Kbuild 构建。这 28 个组合由两份工作流分工承担：`kernel-verify.yml` 展开 24 格，`airy_defconfig × gcc` 的 4 格由 `airy-verify.yml` 构建并在同一份产物上断言 Airymax 归属——同一格源码不编两遍，覆盖范围由两份工作流触发路径的并集保障。配置/架构/编译器三者皆绿方可合并——`allnoconfig` 暴露 `#ifdef` 错配、`allmodconfig` 暴露符号冲突、`defconfig` 验证默认路径、`airy_defconfig` 验证 Airymax 专属配置闭包。
 
 | 维度 | 取值 | 数量 | 验证目标 |
 |------|------|------|---------|
 | **配置** | defconfig / allnoconfig / allmodconfig / airy_defconfig | 4 | `#ifdef` 错配 / 符号冲突 / 默认路径 / Airymax 配置闭包 |
 | **架构** | x86_64 / arm64 / riscv / loongarch | 4 | 四架构 ABI 一致性 |
 | **编译器** | GCC / Clang | 2 | 编译器无关性（loongarch+clang 组合暂不支持，见 exclude） |
-| **合计** | — | **28** | — |
+| **合计** | — | **28** | kernel-verify 24 格 + airy-verify 4 格（airy_defconfig×gcc） |
 
 ### 3.2 矩阵生成与调度
 
@@ -416,14 +416,16 @@ security、cognition 与 cloudnative 已进入发行载荷（spec 的 `source-bu
 # agent-linux/.github/workflows/kernel-verify.yml（矩阵段）
 strategy:
   fail-fast: false          # 单格失败不取消其他格，便于一次性收集全部错误
-  max-parallel: 8           # 28 格分批运行，避免超出 GitHub Actions 并发上限
+  max-parallel: 8           # 24 格分批运行，避免超出 GitHub Actions 并发上限
   matrix:
     config: [defconfig, allnoconfig, allmodconfig, airy_defconfig]
     arch: [x86_64, arm64, riscv, loongarch]
     compiler: [gcc, clang]
     exclude:
       - arch: loongarch
-        compiler: clang     # 上游工具链暂不支持，28 = 4×4×2−4
+        compiler: clang     # 上游工具链暂不支持
+      - config: airy_defconfig
+        compiler: gcc       # 由 airy-verify 构建并断言归属；24 = 4×4×2−4−4
 ```
 
 ### 3.3 矩阵编译命令模板
@@ -469,14 +471,15 @@ grep -E "warning:" build.log > warnings.log && grep -E "${airy_re}" warnings.log
 
 ### 3.5 矩阵优化
 
-28 格全量构建在 GitHub Actions 上热缓存耗时约 40 分钟，冷缓存实测最慢格
+28 个组合全量构建（kernel-verify 24 格 + airy-verify 4 格）在 GitHub Actions 上热缓存耗时约 40 分钟，冷缓存实测最慢格
 62 分钟（airy_defconfig / arm64 / clang，2026-10-26）。优化策略：
 
-- **定向 ccache**：GitHub 每仓缓存上限 10G，28 格各 2G 的名义总量 56G 必然
+- **定向 ccache**：GitHub 每仓缓存上限 10G，28 组合各 2G 的名义总量 56G 必然
   被 LRU 淘汰（表现为 `Restore cache` → `No cache found`），因此只给最慢的
-  `airy_defconfig` 七格建缓存（7×800M≈5.6G），其余格冷构建也在 30 分钟内。
+  `airy_defconfig` 七格建缓存（kernel-verify 3 格 clang + airy-verify 4 格 gcc，
+  7×800M≈5.6G），其余格冷构建也在 30 分钟内。
 - **路径过滤**：PR 仅触及 `Documentation/` 或 `tools/` 时跳过矩阵，仅跑文档格式校验。
-- **并行分批**：28 格 `max-parallel: 8` 分批运行，每批 ≤20 分钟。
+- **并行分批**：24 格 `max-parallel: 8` 分批运行，每批 ≤20 分钟。
 
 ### 3.6 矩阵清单化与门禁（SSoT）
 
@@ -927,7 +930,7 @@ SSoT 校验独立于 7 层验证体系，是横切关注点：它不验证代码
 
 | 层级 | 发布阶段 | 执行内容 |
 |------|---------|---------|
-| L4 | CI 门禁 | release 候选分支通过 28 矩阵 + 全套质量门禁 |
+| L4 | CI 门禁 | release 候选分支通过 28 组合矩阵 + 全套质量门禁 |
 | L5 | 连接验证 | ABI 兼容性回归（与上一 release 对比） |
 | L6 | 协议验证 | AgentsIPC 协议契约一致性 + syscall 语义映射校验 |
 | L7 | 发布验证 | SBOM 生成 + 签名构建 + 发布渠道分发 |
@@ -1055,7 +1058,7 @@ publish:
 
 | 子仓 | 运行器 | 备注 |
 |------|--------|------|
-| kernel | ubuntu-latest（2 核 7G） | 矩阵 28 格，需 ccache 加速 |
+| kernel | ubuntu-latest（2 核 7G） | 矩阵 24 格（另 4 格在 airy-verify），需 ccache 加速 |
 | agentrt | ubuntu-latest | 用户态全量 |
 | sdk | ubuntu-latest | 多语言绑定矩阵 |
 | 其余 5 子仓 | ubuntu-latest | 按构建系统分类 |
@@ -1089,18 +1092,18 @@ publish:
 | 维度 | 策略 |
 |------|------|
 | **8 子仓** | 并行（各子仓独立 workflow，互不阻塞） |
-| **kernel 28 矩阵** | `max-parallel: 8`（分批运行） |
+| **kernel 24 格矩阵** | `max-parallel: 8`（分批运行） |
 | **管理仓 2 job** | 串行（file-integrity → orchestrate-leaf-ci） |
 | **[SC] 契约门禁** | `mgmt-files` → os-chk 三道检查串行（清单 → 五路编译 → ABI） |
 
 ### 9.4 超时约束（OS-STD-TEST-011）
 
-CI 总时长稳态不得超过 60 分钟；唯一例外是 kernel 28 矩阵 job 的**冷缓存兜底
+CI 总时长稳态不得超过 60 分钟；唯一例外是 kernel 24 格矩阵 job 的**冷缓存兜底
 90 分钟**（ccache 未命中时最慢格实测 62 分钟，见 §3.5）。各阶段预算：
 
 | 阶段 | 预算 | 备注 |
 |------|------|------|
-| kernel 28 矩阵 | 40 分钟 | ccache 命中后 ≤25 分钟 |
+| kernel 24 格矩阵 | 40 分钟 | ccache 命中后 ≤25 分钟 |
 | kernel 矩阵（冷缓存兜底） | 90 分钟 | 硬上限，仅该 job 适用 |
 | kernel 质量门禁（checkpatch/sparse/Coccinelle） | 8 分钟 | 串行 |
 | kernel KUnit + kselftest | 10 分钟 | UML + QEMU |
@@ -1128,7 +1131,7 @@ kernel-build:
 
 | 类别 | 触发条件 | 严重级别 | 处理 |
 |------|---------|---------|------|
-| **编译错误** | 28 矩阵任一格 `make` 非零退出 | P0 | 阻断合并，PR 标记 `ci-fail-compile` |
+| **编译错误** | 28 组合任一格 `make` 非零退出 | P0 | 阻断合并，PR 标记 `ci-fail-compile` |
 | **测试失败** | KUnit `not ok` / kselftest 非 0 退出 / 覆盖率未达门槛 | P0 | 阻断合并，PR 标记 `ci-fail-test` |
 | **静态分析警告** | sparse W=2 warning / Coccinelle report / clang-tidy warning | P0 | 阻断合并，PR 标记 `ci-fail-static` |
 | **格式违规** | checkpatch ERROR/WARNING / clang-format 差异 | P0 | 阻断合并，PR 标记 `ci-fail-format` |
@@ -1190,7 +1193,7 @@ CI 失败通过 GitHub PR review comment 精准通知，避免全局噪音：
 
 | 原则 | 在本卷的体现 |
 |------|------------|
-| **A-4 完美主义** | 7 层验证全绿方可合并；28 矩阵零警告；关键路径 100% 覆盖（OS-STD-TOOL-124） |
+| **A-4 完美主义** | 7 层验证全绿方可合并；28 组合矩阵零警告；关键路径 100% 覆盖（OS-STD-TOOL-124） |
 | **S-1 反馈闭环** | L3 本地预提交毫秒级 + L4 CI 分钟级 + nightly 回归自动 revert |
 | **S-2 层次分解** | 7 层按"局部→全局→跨仓→发布"递进；8 子仓 CI 隔离 |
 | **E-3 资源确定性** | 三级缓存 + CI ≤60 分钟、kernel 矩阵冷缓存兜底 90 分钟（OS-STD-TEST-011）+ 可重现发布 |

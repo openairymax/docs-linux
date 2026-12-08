@@ -133,11 +133,11 @@ workflow 的文件名、职责与 job 明细见 [`.github/workflows/README.md`](
 
 | workflow | job 数 | 内容 |
 |----------|-------|------|
-| `kernel-verify.yml` | 2 | `kernel-build`：4 config × 4 arch × 2 compiler − 4 排除格 = 28 格，`max-parallel: 8`，`W=2` 零告警门；`kernel-verify`：checkpatch `--strict`、sparse `C=2`、Coccinelle、KUnit（UML）、kselftest（QEMU） |
+| `kernel-verify.yml` | 2 | `kernel-build`：4 config × 4 arch × 2 compiler − 4 排除格 = 24 格（`airy_defconfig`×gcc 的 4 格由 `airy-verify.yml` 的 `airy-build` 承担并断言归属，两者合计 28 组合），`max-parallel: 8`，`W=2` 零告警门；`kernel-verify`：checkpatch `--strict`、sparse `C=2`、Coccinelle、KUnit（UML）、kselftest（QEMU） |
 | `airy-verify.yml` | 2 | `airy-build`：`airy_defconfig` 四架构编译 + `kernel-airy --kind assert`（Airymax CONFIG、BTF 内嵌、六个 `built-in.a`、`security/airy/` 与 `kernel/superv/` 符号冲突）；`airy-static`：SPDX 标识审计 |
 | `os-chk-verify.yml` | 1 | 解析 `gates.yaml` 派发全部注册 executors，聚合成报告并按 P0/P1 阻断；同时承载全量 Python 工具链的依赖安装与 pytest |
 
-矩阵维度、排除项、格数与超时的唯一事实源是 [`tools/ci-matrix/manifest.yaml`](../../../agent-linux/tools/ci-matrix/manifest.yaml)，与 `kernel-verify.yml` 的偏差由 `OS-BUILD-CI-MATRIX` 拦截——「清单写了 28 格、流水线只跑 20 格」是明确的阻断项。
+矩阵维度、排除项、格数与超时的唯一事实源是 [`tools/ci-matrix/manifest.yaml`](../../../agent-linux/tools/ci-matrix/manifest.yaml)，与 `kernel-verify.yml` 的偏差由 `OS-BUILD-CI-MATRIX` 拦截——「清单写了 24 格、流水线只跑 20 格」是明确的阻断项。
 
 ---
 
@@ -201,7 +201,7 @@ CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-m
 
 ### 9.1 runner
 
-托管 `ubuntu-latest` 为主，`kernel-build` 因 28 格矩阵需要 `max-parallel: 8` 的自限。`image-build` 需要特权容器与 QEMU，单 job 硬上限 360 分钟。
+托管 `ubuntu-latest` 为主，`kernel-build` 因 24 格矩阵需要 `max-parallel: 8` 的自限。`image-build` 需要特权容器与 QEMU，单 job 硬上限 360 分钟。
 
 ### 9.2 并发限制
 
@@ -213,7 +213,7 @@ CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-m
 
 ### 9.4 超时约束
 
-CI 总时长 ≤60 分钟（OS-STD-TEST-011）。矩阵类 workflow 的单格超时与总预算必须能对上：28 格 × 单格耗时 ÷ `max-parallel` 不得突破总预算，否则 `OS-BUILD-CI-MATRIX` 拒绝该配置。
+CI 总时长 ≤60 分钟（OS-STD-TEST-011）。矩阵类 workflow 的单格超时与总预算必须能对上：24 格 × 单格耗时 ÷ `max-parallel` 不得突破总预算，否则 `OS-BUILD-CI-MATRIX` 拒绝该配置。
 
 ---
 
