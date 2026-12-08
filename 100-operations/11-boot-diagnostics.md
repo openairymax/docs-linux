@@ -2,7 +2,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 开机打印与卡点归因
 > **文档定位**：agent-linux（AirymaxOS）发行版运维——九阶段开机契约、卡点自证报告与会话内健康探针的工程设计\
-> **文档版本**：v1.1.0\
+> **文档版本**：v1.1.1\
 > **最后更新**： 2026-12-08\
 > **上级文档**：[100-operations README](README.md)\
 > **同源映射**：[190-distribution/07-session-entry.md](../190-distribution/07-session-entry.md) 有界等待、[20-modules/07-system.md](../20-modules/07-system.md) 系统单元、[190-distribution/03-installer-design.md](../190-distribution/03-installer-design.md) 安装期标记\
@@ -92,6 +92,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 | `up=` | 开机秒数，取自 `/proc/uptime` | 起始行、心跳行 |
 | `used=` / `limit=` | 心跳已用秒数 / 预期上限，限制来自 `TimeoutStartSec` | 心跳行 |
 | `ms=` | 阶段实测耗时（毫秒） | 结论行 |
+| `err=` | 失败命令输出的末行，空白转写为 `_` | 失败结论行 |
+| `failed=` | 失败项清单，项间以 `,` 分隔，明细以 `:` 引出，多单元以 `|` 分隔 | 失败结论行 |
 
 `ms=` 取不到时不写，也不写 0：「没有耗时这个事实」与「耗时是 0 毫秒」在
 验收现场是两件事。关键值只取工具给出的事实，缺项就不出现；键的顺序由调用
