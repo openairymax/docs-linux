@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 开机打印与卡点归因
 > **文档定位**：agent-linux（AirymaxOS）发行版运维——九阶段开机契约、卡点自证报告与会话内健康探针的工程设计\
-> **文档版本**：v1.0.0\
-> **最后更新**： 2026-11-25\
+> **文档版本**：v1.1.0\
+> **最后更新**： 2026-12-08\
 > **上级文档**：[100-operations README](README.md)\
 > **同源映射**：[190-distribution/07-session-entry.md](../190-distribution/07-session-entry.md) 有界等待、[20-modules/07-system.md](../20-modules/07-system.md) 系统单元、[190-distribution/03-installer-design.md](../190-distribution/03-installer-design.md) 安装期标记\
 > **核心约束**：打印只报事实、不做判定；观测者自身必须有终点，且不得成为新的卡点\
@@ -21,7 +21,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 - [第 4 章 会话内健康探针](#第-4-章-会话内健康探针)
 - [第 5 章 现场判读](#第-5-章-现场判读)
 - [第 6 章 验收判据](#第-6-章-验收判据)
-- [第 7 章 相关文档](#第-7-章-相关文档)
+- [第 7 章 崩溃取证（kdump）](#第-7-章-崩溃取证kdump)
+- [第 8 章 相关文档](#第-8-章-相关文档)
 
 ---
 
@@ -268,13 +269,91 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 | AC-B5 | 健康静默 | 正常启动的串口与 journal 中没有 `STUCK` / `SLOW` |
 | AC-B6 | 契约错误可见 | 传入不在表内的阶段名，console 出现 `airymax-boot:` 事实行，退出码 5 |
 | AC-B7 | 三架构同形 | x86_64 / aarch64 / riscv64 上阶段代号、序号、token 与关键值格式一致 |
+| AC-KD1 | 崩溃取证就绪 | `crashkernel` 已预留、`kdump` enabled 且 active、`kexec_crash_loaded=1`、`kernel.panic≠0` |
+| AC-KD2 | 受控崩溃落盘 | 受控 sysrq 崩溃后自动重启，`/var/crash/` 出新 `vmcore` 与 `vmcore-dmesg.txt`，归档含校验和与 manifest |
 
 ---
 
-## 第 7 章 相关文档
+## 第 7 章 崩溃取证（kdump）
+
+串口为空壳（ttyS0–3 `uart:unknown`、无 SPCR）的机型上，panic 之后
+只有 kdump 能把现场带出来；本章是该路径的唯一操作面。事件响应侧如何消费
+转储见 [05-incident-response.md](05-incident-response.md) §3.2，本章只负责
+产生、校验与归档。
+
+边界：
+
+- kdump 捕获的是 panic／oops，不是挂死。挂死靠 `hardlockup_panic=1`、
+  `softlockup_panic=1` 与 NMI watchdog 把死锁转成 panic，再交给 kdump；
+  这三项缺失时，机器只是没响应，不会产生任何转储。
+- `crashkernel=512M` 是下限。kdump 内核起不来时（`kdumpctl status` 报
+  内存不足），抬到 1G 并在启动参数固化，不得靠调小 `-d` 级别掩盖。
+- 转储与调试符号不随镜像发布：体积数百 MB，且 `vmlinux` 属构建期产物。
+
+### 7.1 前置核对
+
+一次取证之前逐项核对，任何一项不满足都不得触发崩溃：
+
+| 项目 | 命令 | 通过值 |
+|------|------|--------|
+| 预留内存 | `grep -o 'crashkernel=[^ ]*' /proc/cmdline` | `crashkernel=512M` 或更大 |
+| 服务开机启用 | `systemctl is-enabled kdump` | `enabled` |
+| 服务当前运行 | `systemctl is-active kdump` | `active` |
+| 崩溃内核已加载 | `cat /sys/kernel/kexec_crash_loaded` | `1` |
+| 落盘路径 | `grep -E '^(path|core_collector)' /etc/kdump.conf` | `path /var/crash`、`makedumpfile -l --message-level 1 -d 31` |
+| 崩溃后重启 | `sysctl -n kernel.panic` | 非 0（镜像取 10） |
+| 磁盘余量 | `df -h /var/crash` | 剩余 ≥ RAM 的 25% |
+
+`kernel.panic=0` 时崩溃内核会停在 kdump shell 等人，远程触发等于把机器
+留在不可用状态；这一项为 0 时先改 `sysctl.d`，再谈取证。
+
+### 7.2 受控崩溃流程
+
+受控崩溃只用于验证取证链本身，不用来复现随机故障：
+
+1. 记录现场：`uptime`、`uname -r`、`cat /etc/airymaxos-build`、`cat /proc/cmdline`。
+2. 落盘：`sync; journalctl --sync`，避免重启丢掉崩溃前的最后一段日志。
+3. 确认 `/proc/sys/kernel/sysrq` 非 0（镜像为 `1`）。
+4. 触发：`echo c > /proc/sysrq-trigger`。
+5. 机器按 `kernel.panic=10` 在 10 秒后自动重启；**uptime 归零、全部会话中断**，
+   必须在没有其它长时任务的窗口执行。
+6. 重启后核对 `/var/crash/<host>-<日期>/` 下出现 `vmcore` 与 `vmcore-dmesg.txt`。
+
+远程执行前必须已确认第 7.1 节全部通过；否则触发后无人能进崩溃内核收尾。
+
+### 7.3 归档
+
+- 目录形态：`/var/crash/<host>-<YYYY-MM-DD-HH:MM:SS>/`。
+- 取 `vmcore` 与 `vmcore-dmesg.txt`。两者权限为 root `0600`，`scp` 直读
+  会 `Permission denied`；用 `ssh ... 'sudo -n cat <文件>' > 本地文件` 流式拷贝。
+- 归档目录写 `SHA256SUMS` 与 `manifest.txt`：来源主机与路径、`BUILD_ID`、
+  `uname -r`、`/proc/cmdline`、崩溃原因一句话、每个文件的字节数与 sha256。
+- 归档留在构建证据库，不随镜像、不进代码仓。
+
+### 7.4 分析
+
+1. 先读 `vmcore-dmesg.txt`：调用栈、`CR2`、`Modules linked in` 足以定位
+   失败函数与偏移。无 `vmlinux` 时用
+   `makedumpfile --dump-dmesg <vmcore> <out>` 重出。
+2. 完整 `crash <vmlinux> <vmcore>` 解析要求同源带调试符号的 `vmlinux`。
+   发行镜像不带 debuginfo，因此构建期必须留存与内核包同一次构建的
+   `vmlinux`，以 `build-id` 对齐（`readelf -n vmlinux` 与转储中的 build-id 比对）。
+3. 结论落账：失败函数、故障地址、直接原因、传导链，以及与启动参数／固件
+   版本的关系；只写证据能支撑的部分。
+
+### 7.5 与启动参数的关系
+
+`crashkernel=` 只负责给崩溃内核留内存，不改变被取证内核的行为；
+`panic=`、`hardlockup_panic=`、`softlockup_panic=` 决定「什么算 panic、
+多久重启」。四者成组修改，改完必须重新走第 7.1 节核对一次。
+
+---
+
+## 第 8 章 相关文档
 
 - [100-operations README](README.md) —— 运维体系主索引
 - [03-monitoring.md](03-monitoring.md) —— 运行时监控数据源
+- [05-incident-response.md](05-incident-response.md) —— 事件响应与崩溃转储消费
 - [07-systemd-integration.md](07-systemd-integration.md) —— 单元与守护进程集成
 - [190-distribution/07-session-entry.md](../190-distribution/07-session-entry.md) —— 会话选择与有界等待
 - [190-distribution/03-installer-design.md](../190-distribution/03-installer-design.md) —— 安装期标记与桌面就绪探针
