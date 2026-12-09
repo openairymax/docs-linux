@@ -656,14 +656,14 @@ KUnit 是 agent-linux 内核态白盒单元测试框架，默认在 UML（User M
     ./tools/testing/kunit/kunit.py run --arch=um --raw_output=kunit \
       --kunitconfig=security/airy 2>&1 | tee "$GITHUB_WORKSPACE/kunit.tap"
 - name: TAP case count monotonic (OS-TEST-012)
-  run: python3 tools/tap/kunit-tap-diff.py --current kunit.tap
+  run: python3 tools/tap/kunit_tap_diff.py --current kunit.tap
 ```
 
 > **次序约束**：`kunit.py` 使用独立的 `O=.kunit` 构建目录，但 kbuild 在检测到源码树存在 in-tree 构建残留时会报 `The source tree is not clean, please run 'make mrproper'`。因此 KUnit 步骤**必须排在 in-tree 内核构建之前**；若反过来，CI 必红。
 >
 > **参数说明**：`kunit.py` 的 `--raw_output` 仅在取值为 `all`（原样输出全部内容）或 `kunit`（只抽取 KUnit TAP 行）时有明确语义；其余取值会原样打印完整内核启动日志，导致下游 TAP 解析失败——旧文档的 `--raw_output=TAP` 即属此列。`--kunitconfig=security/airy` 直接指向唯一配置目录 `kernel/security/airy/.kunitconfig`，无需先 `make ARCH=um defconfig`。
 >
-> **基线比对**：`kunit-tap-diff.py` 的 `--baseline-file` 默认为 `tools/kunit-tap-baseline.tap`（版本受控的基线，8 套件 / 49 叶子），不再依赖 `origin/develop`——shallow clone 下该 ref 不可解析。PR 引入新套件时用 `--update` 刷新基线。
+> **基线比对**：`kunit_tap_diff.py` 的 `--baseline-file` 默认为 `tools/tap/kunit-tap-baseline.tap`（版本受控的基线，当前 37 套件 / 379 叶子用例），不再依赖 `origin/develop`——shallow clone 下该 ref 不可解析。PR 引入新套件时用 `--update` 刷新基线。
 
 ### 5.3 kselftest 系统测试（OS-TEST-013~022）
 
@@ -684,7 +684,7 @@ kselftest 是 agent-linux 系统级测试框架，默认在 QEMU 上运行（CI 
 >
 > **浸泡用例显式剔除且可审计**：`rseq/run_param_test.sh` 一轮约 608 次进程启动（8 组配置 + 9 个注入点 + 9 个阻塞相位 × 4 二进制 × 1000 reps × 6×ncpu 线程），不是回归信号。门禁在运行前按 `dir:name` 从清单剔除，并**先断言该名字确实在清单里**——名字写错则硬失败，避免「静默少跑一批用例」；剔除项与理由登记在验收报告，实机浸泡另立任务。
 >
-> **运行环境**：CI 容器无 `/dev/kvm` 时门禁自动追加 `--disable-kvm` 退回 TCG（本地有 KVM 则不做模拟）；x86_64 `defconfig` 未启用 `CONFIG_VIRTIO_FS`，故必须 `--force-9p` 走 9p 共享。**不加 `--summary`**：它把 logfile 指向 `$BASE_DIR/output.log`，而 virtme-ng 把安装目录只读挂载，整批用例会因写日志失败而一律 `exit=2`（0.0.3 实测 19/19 命中）。所选子集 `seccomp pidfd membarrier rseq` 均为自包含测试，缺 CONFIG 的用例以 `SKIP` 上报，而 `parse-tap.py` 将 `SKIP` 记为 `ok`，不误伤门禁。
+> **运行环境**：CI 容器无 `/dev/kvm` 时门禁自动追加 `--disable-kvm` 退回 TCG（本地有 KVM 则不做模拟）；x86_64 `defconfig` 未启用 `CONFIG_VIRTIO_FS`，故必须 `--force-9p` 走 9p 共享。**不加 `--summary`**：它把 logfile 指向 `$BASE_DIR/output.log`，而 virtme-ng 把安装目录只读挂载，整批用例会因写日志失败而一律 `exit=2`（0.0.3 实测 19/19 命中）。所选子集 `seccomp pidfd membarrier rseq` 均为自包含测试，缺 CONFIG 的用例以 `SKIP` 上报，而 `parse_tap.py` 将 `SKIP` 记为 `ok`，不误伤门禁。
 
 ### 5.4 形式化验证（seL4 风格）
 
