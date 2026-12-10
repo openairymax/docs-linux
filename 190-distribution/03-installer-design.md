@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）安装器设计
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）系统安装器工程设计文档，覆盖安装模式、分区方案、引导加载器配置、kickstart 自动化、ISO/QCOW2 镜像构建、介质写入、cloud-init 云定制、安装测试与错误处理\
-> **文档版本**：v1.0.4\
-> **最后更新**： 2026-11-02\
+> **文档版本**：v1.0.5\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0
@@ -16,11 +16,11 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是用户首次接触产品的入口。本文档定义安装器工程设计，聚焦以下目标：
 
-1. **三模式安装**：最小安装（Minimal）/ 完整安装（Full）/ 自定义安装（Expert）三种模式覆盖不同场景
-2. **多场景覆盖**：支持裸机安装（ISO）、虚拟机部署（QCOW2）、容器化部署（Docker）、云镜像部署（cloud-init）、PXE 网络安装
-3. **kickstart 自动化 100%**：所有安装场景均可通过 kickstart 文件自动化，无人值守完成
-4. **分区智能**：根据用户选择自动生成分区方案，支持 Btrfs 子卷、LVM、RAID，预留 PMEM 持久化区域与 CXL 内存区域；0.0.4 交付系统分区与数据分区分离的布局（§3.6），`/data` 可独立扩容
-5. **引导加载器安全**：GRUB + Secure Boot + TPM 2.0 度量，确保引导链可信
+1. **双剖面无人值守安装**：0.0.5 实装最小安装（Minimal）与工作站安装（Workstation）两个 kickstart 剖面；三模式（Minimal / Full / Expert）是 1.0.x 目标，**规划态（0.0.5 未实装）**
+2. **多场景覆盖**：0.0.5 实装裸机安装（ISO 与 U 盘）；QCOW2、Docker、cloud-init 云镜像与 PXE 网络安装属规划态（cloud-init 配置模板见 §8，未进入安装器）
+3. **kickstart 自动化 100%**：两个剖面均由 kickstart 无人值守完成，开机参数与串口日志由构建脚本注入
+4. **分区**：0.0.5 由 `distro/kickstart/disk-select.sh` 选一块内置盘，按 GPT 逐项 `--ondisk` 生成 ESP、`/boot`、swap、`/` 与独立 `/data`（§3.6），`/data` 可独立扩容；Btrfs 子卷、LVM、RAID、PMEM 持久化区域与 CXL 内存区域均为**规划态（0.0.5 未实装）**
+5. **引导加载器**：0.0.5 使用底座 openEuler 的 shim/GRUB 签名链并做 ESP 品牌化（§4.6）；自建 Secure Boot 密钥、内核签名与 TPM 2.0 度量均为**规划态（0.0.5 未实装）**
 
 ### 1.2 基线约束
 
@@ -28,9 +28,9 @@ agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是
 
 | 约束项 | 取值 | 说明 |
 |--------|------|------|
-| 安装器框架 | Anaconda 衍生 | 主流 Linux 发行版标准 |
-| 文件系统 | Btrfs（默认）/ XFS（备选） | Btrfs 支持子卷与快照回滚 |
-| 引导加载器 | GRUB 2.06+ | 支持 Secure Boot |
+| 安装器框架 | Anaconda（openEuler 24.03 LTS-SP3 底座） | text 模式，无定制安装器二进制 |
+| 文件系统 | ext4（0.0.5 实装）/ Btrfs、XFS（规划态） | 0.0.5 的 `/boot`、`/`、`/data` 均为 ext4 |
+| 引导加载器 | GRUB 2.06+ + 底座 shim | 沿用 openEuler 签名链；自建签名属规划态 |
 | 内核版本 | Linux 6.6 | agent-linux 1.0.1 锁定基线 |
 | 字符串安全 | `strscpy` | 安装器代码中字符串操作必须安全（OS-BAN-004） |
 
@@ -42,24 +42,37 @@ agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是
 
 | 场景 | 介质 | 自动化方式 | 适用 | 优先级 |
 |------|------|------------|------|--------|
-| 裸机安装 | ISO | kickstart | 物理服务器 | P0 |
-| 虚拟机部署 | QCOW2 | cloud-init | KVM / VMware | P0 |
-| 容器化部署 | Docker 镜像 | Dockerfile | K8s / Podman | P0 |
-| 云镜像部署 | raw 镜像 | cloud-init | AWS / 阿里云 | P1 |
-| PXE 网络安装 | PXE + kickstart | 大规模部署 | 数据中心 | P1 |
+| 裸机安装 | ISO / U 盘 | kickstart | 物理机 | P0（实装） |
+| 虚拟机部署 | QCOW2 | cloud-init | KVM / VMware | P0（**规划态**） |
+| 容器化部署 | Docker 镜像 | Dockerfile | K8s / Podman | P0（**规划态**） |
+| 云镜像部署 | raw 镜像 | cloud-init | AWS / 阿里云 | P1（**规划态**） |
+| PXE 网络安装 | PXE + kickstart | 大规模部署 | 数据中心 | P1（**规划态**） |
+
+0.0.5 只有第一行有实现依据：`distro/scripts/build-iso.sh` 产出可引导 ISO，`distro/scripts/install-test.sh` 以空 qcow2 从该 ISO 冷启动做验收。QCOW2 构建脚本、容器镜像与 PXE 配置在源码树中均不存在。
 
 ### 1.5 安装器组件
 
-```bash
-# 安装器主要组件
-/usr/lib/airymaxos/installer/
-├── anaconda-airymaxos        # 定制 Anaconda 安装器
-├── pykickstart-airymaxos     # kickstart 解析器
-├── airymaxos-dracut-modules  # dracut 模块（initramfs 生成）
-├── airymaxos-iso-builder     # ISO 构建工具
-├── airymaxos-qcow2-builder   # QCOW2 构建工具
-└── airymaxos-cloud-init      # cloud-init 配置模板
+0.0.5 没有 `/usr/lib/airymaxos/installer/` 目录，也没有定制安装器二进制；安装器就是 openEuler 官方 ISO 里的 Anaconda，产品差异全部由配方与构建期注入表达。源码树中的安装器组件：
+
+```text
+distro/
+├── scripts/build-iso.sh          # 以 openEuler ISO 为底座注入 kickstart 与控制台参数
+├── scripts/install-test.sh       # 双固件、跨架构无人值守安装验收
+├── kickstart/airymaxos-minimal.ks    # 最小剖面配方
+├── kickstart/airymaxos-workstation.ks # 工作站剖面配方
+├── kickstart/disk-select.sh      # 选盘、布局生成与选盘记录（唯一实现）
+├── kickstart/install-lib.sh      # 安装段公共函数与串口标记
+├── kickstart/rtc-sync.sh         # 装机末段 RTC 写入
+├── tools/ks_embed.py             # 把共享脚本展开进 kickstart 脚本段
+├── tools/ks_spec.py              # 构建期姿态到安装期配方的投影
+├── tools/isohybrid_sync.py       # El Torito / MBR / GPT 三元一致性检查
+├── boot/grub_args.sh             # 控制台集合、菜单停留与 grub.cfg 重建
+├── boot/efi_brand.sh             # ESP 品牌目录与 NVRAM 引导项
+├── comps/airymaxos-comps.xml     # 包组与环境定义
+└── presets/boot-set              # 开机即启的单元清单（与升级路径共用）
 ```
+
+`/usr/lib/airymaxos/` 下随包落盘的是运行期资产（`boot/grub_args.sh`、`boot/efi_brand.sh`、`scripts/boot_set.sh`、`scripts/firstboot.sh` 等），不是安装器程序。
 
 ---
 
@@ -67,69 +80,78 @@ agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是
 
 ### 2.1 模式概览
 
-| 模式 | 用途 | 安装大小 | 安装包数 | 安装时间 |
-|------|------|----------|----------|----------|
-| **最小安装（Minimal）** | 服务器/容器宿主 | 1.2GB | 280 | 8 分钟 |
-| **完整安装（Full）** | 桌面/开发工作站 | 4.5GB | 1240 | 22 分钟 |
-| **自定义安装（Expert）** | 高级用户 | 可变 | 用户选择 | 可变 |
+0.0.5 实装两个 kickstart 剖面，不是三种交互模式：
+
+| 剖面 | 配方 | 用途 | 桌面 |
+|------|------|------|------|
+| **最小安装（Minimal）** | `distro/kickstart/airymaxos-minimal.ks` | 可引导、可远程接管、可时间同步的基线 | 无 |
+| **工作站安装（Workstation）** | `distro/kickstart/airymaxos-workstation.ks` | UKUI 桌面与开发工作站 | UKUI 3.1 组件代 |
+
+三模式中的「完整安装（Full）」与「自定义安装（Expert）」**规划态（0.0.5 未实装）**：源码树没有 `airymaxos-full.ks`，也没有交互式模式选择逻辑。0.0.5 实际做法是由构建方选择上述两份配方之一，经 `distro/tools/ks_spec.py install` 投影后交给 `build-iso.sh` 注入。
 
 ### 2.2 最小安装包列表
 
-最小安装包含运行 agent-linux 所需的最小包集：
+最小剖面以 `%packages --nocore` 关闭 Anaconda 隐式追加的 `@core`，实际清单如下（`airymaxos-minimal.ks`）：
 
 ```
-最小安装包组：
-  - @core                          # 基础系统
-  - @base                          # 基础工具
-  - airymaxos-kernel               # 内核
-  - airymaxos-bootloader           # 引导加载器
-  - airymaxos-initramfs            # initramfs
-  - airymaxos-services             # 12 个 Daemon（最小子集）
-  - airymaxos-security             # Cupolas 安全穹顶
-  - airymaxos-system               # 系统编排工具
-  - systemd                       # 服务管理
-  - dnf                           # 包管理器
-  - openssh-server                # SSH 服务
-  - NetworkManager                # 网络管理
-  - firewalld                     # 防火墙
+@airymax-core                 # 基础用户空间：sshd、NetworkManager、chrony、引导器与磁盘工具
+airymaxos-kernel              # 本产品内核，显式点名，绝不落到上游 kernel
+airymaxos-firmware            # 固件闭包，与内核 ABI 同源
+airymaxos-release             # system-release 与 /etc/os-release 的唯一提供者
+airymaxos-system              # 编排单元、airy-disk、boot_set.sh、firstboot.sh
+glibc-langpack-en
+glibc-langpack-zh
+
+-kernel                       # 排除上游同名包
+-kernel-tools
+-openEuler-release
+-openEuler-latest-release
 ```
 
-### 2.3 完整安装包列表
+最小剖面不含 UKUI、lightdm、输入法与桌面组；桌面能力由工作站配方或首启 bootstrap 叠加。
 
-> **口径（2026-12-10）**：0.0.5 镜像实际只有 `airymax-core`、`airymax-desktop`、
-> `airymax-desktop-core`、`airymax-desktop-extras`、`airymax-workstation` 五个
-> comps 组（见 `distro/comps/airymaxos-comps.xml`）。下表中
+### 2.3 工作站安装包列表（实装）
+
+> **口径（2026-12-10）**：0.0.5 镜像只有 `airymax-core`、`airymax-desktop-core`、
+> `airymax-desktop`、`airymax-desktop-extras`、`airymax-workstation` 五个 comps
+> id（见 `distro/comps/airymaxos-comps.xml`，最后一个为 environment）。
 > `airymaxos-cognition`／`memory`／`cloudnative`／`tests-linux`／`docs`／`sdk-*`
 > 尚未打包（`distro/specs/` 仅有 release／system／firmware／kernel 四类），
-> 属后续版本目标，0.0.5 完整安装不可选。
+> 属后续版本目标；0.0.5 不提供名为「完整安装」的第三种交互模式，工作站剖面
+> 就是桌面交付形态。
 
-完整安装在最小安装基础上增加（★ 为 0.0.5 未实装项）：
+工作站剖面在 `@airymax-core` 之外实际选择（`airymaxos-workstation.ks` 的 `%packages --nocore`）：
 
 ```
-完整安装额外包组：
-  - @airymax-desktop              # 桌面环境（UKUI 3.1 组件代）
-  - @development-tools            # 开发工具
-  - airymaxos-cognition           # ★ CoreLoopThree 认知运行时
-  - airymaxos-memory              # ★ MemoryRovol 记忆卷载
-  - airymaxos-cloudnative         # ★ K8s/容器集成
-  - airymaxos-tests-linux         # ★ 基准测试套件
-  - airymaxos-docs                # ★ 双语文档
-  - airymaxos-sdk-python          # ★ Python SDK
-  - airymaxos-sdk-go              # ★ Go SDK
-  - airymaxos-sdk-rust            # ★ Rust SDK
-  - airymaxos-sdk-java            # ★ Java SDK
-  - airymaxos-devel               # 开发头文件
-  - vim, emacs                    # 编辑器
-  - git, make, cmake              # 版本控制与构建
+@airymax-core                 # 基础用户空间
+@^airymax-workstation         # 工作站环境（环境语法用 @^）
+airymaxos-kernel
+airymaxos-firmware
+airymaxos-kernel-devel        # /usr/src/kernels/<release>，供 dkms 与外部模块编译
+airymaxos-system
+alsa-utils                    # 语音采集（asr-gateway 经 arecord 落 WAV）
+plymouth                      # 装机落盘但不参与启动（plymouth.enable=0）
+elfutils                      # systemd-coredump 栈解析
+glibc-langpack-en / -zh / -ja / -ko
+-kylin-ai*                    # 桌面自带 AI 控制面一律排除
+-kernel / -kernel-tools / -openEuler-release / -openEuler-latest-release
 ```
+
+★ 规划态（0.0.5 未实装）：`airymaxos-cognition`、`airymaxos-memory`、`airymaxos-cloudnative`、`airymaxos-tests-linux`、`airymaxos-docs`、`airymaxos-sdk-*`。源码树没有对应 spec，`%packages` 也不引用它们。
 
 ---
 
 ## 3. 分区方案
 
-### 3.1 默认分区方案（Btrfs 子卷）
+> **口径（2026-12-10）**：0.0.5 实际只有一套分区实现，即
+> `distro/kickstart/disk-select.sh` 生成的 GPT 显式分区（§3.6）。本节 §3.1~§3.5
+> 是 1.0.x 的目标形态，全部为**规划态（0.0.5 未实装）**；源码树没有 Btrfs、LVM、
+> RAID、PMEM 或 CXL 的安装期代码。示例中的 `/dev/sdaN` 只是示意，实装布局按现场
+> 盘名逐项 `--ondisk` 生成。
 
-agent-linux 默认采用 Btrfs 子卷方案，支持快照回滚：
+### 3.1 默认分区方案（Btrfs 子卷，**规划态（0.0.5 未实装）**）
+
+目标形态采用 Btrfs 子卷方案，支持快照回滚。0.0.5 实际做法是 §3.6 的 ext4 布局：
 
 | 分区 | 挂载点 | 文件系统 | 大小 | 说明 |
 |------|--------|----------|------|------|
@@ -137,7 +159,9 @@ agent-linux 默认采用 Btrfs 子卷方案，支持快照回滚：
 | `/dev/sda2` | `/boot` | XFS | 1GB | 内核与 initramfs |
 | `/dev/sda3` | `/` | Btrfs | 剩余空间 | 根分区（含子卷） |
 
-### 3.2 Btrfs 子卷布局
+### 3.2 Btrfs 子卷布局（**规划态（0.0.5 未实装）**）
+
+0.0.5 的 kickstart 没有 `btrfs` 指令，两个剖面都不创建子卷。目标形态如下：
 
 ```
 /dev/sda3 (Btrfs)
@@ -156,9 +180,11 @@ agent-linux 默认采用 Btrfs 子卷方案，支持快照回滚：
     └── post-install/           # 安装后快照
 ```
 
-### 3.3 服务器分区方案（LVM + PMEM）
+### 3.3 服务器分区方案（LVM + PMEM，**规划态（0.0.5 未实装）**）
 
-服务器场景推荐 LVM 方案，便于动态调整分区大小，并预留 PMEM 持久化区域：
+服务器场景的目标形态是 LVM，便于动态调整分区大小并预留 PMEM 持久化区域。
+0.0.5 没有 `volgroup`/`logvol` 指令，也没有 `pv.` 分区；单盘与双盘都按 §3.6
+直接切分 ext4 分区。
 
 | 逻辑卷 | 挂载点 | 文件系统 | 大小 |
 |--------|--------|----------|------|
@@ -170,68 +196,31 @@ agent-linux 默认采用 Btrfs 子卷方案，支持快照回滚：
 | `lv_log` | `/var/log` | XFS | 20GB |
 | `lv_tmp` | `/tmp` | XFS | 20GB |
 
-### 3.4 PMEM 持久化分区
+### 3.4 PMEM 持久化分区（**规划态（0.0.5 未实装）**）
 
-当系统配有 PMEM 设备时，MemoryRovol L1 原始卷独占 PMEM 分区：
+目标形态：系统配有 PMEM 设备时，MemoryRovol L1 原始卷独占一个 fsdax 命名空间，
+以 XFS DAX 挂载到 `/var/lib/agentrt/memory_rovol/L1_raw`。
 
-| 分区 | 挂载点 | 文件系统 | 大小 | 说明 |
-|------|--------|----------|------|------|
-| `/dev/pmem0` | `/var/lib/agentrt/memory_rovol/L1_raw` | XFS (DAX) | 800GB | MemoryRovol L1 |
+0.0.5 的实际形态：
 
-PMEM 与 CXL 自动检测脚本：
+- 安装器不检测、不创建、不挂载 PMEM 命名空间，kickstart 与共享脚本中都没有
+  `ndctl`、`cxl` 或 `/dev/pmem*` 调用，也不向 `/etc/fstab` 写入 PMEM 条目；
+- 运行期健康检查 `system/scripts/health_check.sh` 会在 `/dev/pmem0` 存在时检查
+  `memoryrovol/pmem` 挂载，无设备则跳过；这是运行期探测，不是安装期配置。
 
-```bash
-#!/bin/bash
-# /usr/lib/airymaxos/installer/scripts/detect_pmem.sh
-# 检测 PMEM 设备并配置 DAX 挂载
+### 3.5 大页（hugepage）分区配置（**规划态（0.0.5 未实装）**）
 
-set -euo pipefail
+目标形态：安装期写入 `vm.nr_hugepages` 与 `hugetlbfs` 挂载。0.0.5 的
+`%post` 不写 sysctl 大页参数、不写 hugetlbfs 条目，也不修改
+`transparent_hugepage/enabled`。
 
-PMEM_MOUNT=/var/lib/agentrt/memoryrovol/pmem
+### 3.6 0.0.5 交付布局（系统分区与数据分区分离）
 
-# 检测 PMEM 区域
-for region in $(ndctl list -R 2>/dev/null | jq -r '.[].dev'); do
-    echo "[检测] PMEM 区域: $region"
-    NS_DEV=$(ndctl create-namespace -r "$region" -m fsdax -f 2>/dev/null \
-             | jq -r '.dev' || echo "")
-
-    if [ -n "$NS_DEV" ] && [ -e "/dev/$NS_DEV" ]; then
-        echo "[创建] DAX 命名空间: $NS_DEV"
-        mkfs.xfs -m dax=inode -f "/dev/$NS_DEV"
-        mkdir -p "$PMEM_MOUNT"
-        echo "/dev/$NS_DEV $PMEM_MOUNT xfs dax 0 0" >> /etc/fstab
-        mount "$PMEM_MOUNT"
-    fi
-done
-
-# 检测 CXL 内存
-for memdev in $(cxl list -M 2>/dev/null | jq -r '.[].memdev'); do
-    echo "[检测] CXL 内存设备: $memdev"
-done
-```
-
-### 3.5 大页（hugepage）分区配置
-
-```bash
-# /etc/agentrt/sysctl.d/99-hugepage.conf
-# 为 IPC 零拷贝区域预留 2MB 大页
-
-vm.nr_hugepages = 1024
-
-# 启用透明大页
-echo always > /sys/kernel/mm/transparent_hugepage/enabled
-
-# 大页挂载点
-hugetlbfs /var/lib/agentrt/hugepages hugetlbfs mode=1770,gid=1000 0 0
-```
-
-### 3.6 0.0.4 交付布局（系统分区与数据分区分离）
-
-> **交付态（2026-11-02）**：0.0.4 的选盘与分区由
+> **交付态（2026-12-10）**：0.0.5 沿用 0.0.4 的选盘与分区实现。选盘与布局由
 > `distro/kickstart/disk-select.sh` 单独定义，构建期以
 > `# %airy-embed: disk-select.sh` 内嵌进 kickstart 的 `%pre` 与 `%post`，
 > 源码区没有第二份手抄规则。§3.1~§3.5 仍是 1.0.x 的目标形态（Btrfs 子卷 /
-> LVM / PMEM），0.0.4 不交付它们。
+> LVM / PMEM），0.0.5 不交付它们。
 
 判据 DISK-01（《0.0.4 极境OS任务方案》§6.3 M-36）：装机后 `lsblk` 至少两个
 独立分区，`/` 与 `/data` 各自挂载且 `findmnt` 可分别取证；`/data` 可独立扩容，
@@ -336,46 +325,69 @@ lsblk -n -o TYPE | grep -cx part  # 分区数 ≥2
 airy-disk layout --fstab /etc/fstab
 ```
 
-`lsblk` 的 `TYPE` 判定不可省：Btrfs 子卷形如 `/dev/sda2[/@data]`，`/` 与
-`/data` 虽然源字符串不同，却仍落在同一个分区上。冒烟只看实际块层，不读
-安装期计划文件——计划与落地不一致时，读计划会漏检。
+`lsblk` 的 `TYPE` 判定不可省：挂载源字符串可能带子卷或子目录后缀（例如未来
+启用 Btrfs 子卷时形如 `/dev/sda2[/@data]`），`/` 与 `/data` 虽然源字符串不同，
+却仍可能落在同一个分区上。冒烟只看实际块层，不读安装期计划文件——计划与落地
+不一致时，读计划会漏检。
 
 ---
 
 ## 4. 引导加载器配置
 
-### 4.1 GRUB 目录结构
+> **口径（2026-12-10）**：0.0.5 的引导链是「底座 openEuler 的已签名 shim/GRUB
+> + 产品品牌目录」。§4.1 的目录与 §4.6/§4.7 是实装；§4.2~§4.5 中的自建密钥、
+> 内核签名、TPM 度量与示例内核命令行均为 1.0.x 目标，**规划态（0.0.5 未实装）**。
 
-agent-linux 使用 GRUB 2.06+ 作为引导加载器，支持 UEFI 与 BIOS 两种模式：
+### 4.1 GRUB 目录结构（实装）
+
+0.0.5 不从零生成引导器，而是沿用底座已签名的二级加载器。`efi_brand.sh`
+在 ESP 内建立 `/boot/efi/EFI/airymaxos/`，按源目录实际存在项整套复制：
 
 ```
 /boot/efi/EFI/airymaxos/
-├── grubx64.efi                 # GRUB EFI 主程序
-├── grub.cfg                    # GRUB 配置
-├── MokManager.efi              # Secure Boot 密钥管理
-└── shimx64.efi                 # Secure Boot shim
+├── shimx64.efi                 # 底座签名 shim（aarch64 为 shimaa64.efi）
+├── grubx64.efi                 # GRUB EFI 主程序（aarch64 为 grubaa64.efi）
+├── mmx64.efi                   # MokManager，存在则复制
+├── fbx64.efi                   # 回退加载器，存在则复制
+├── BOOTX64.CSV                 # 固件回退条目（aarch64 为 BOOTAA64.CSV）
+├── grub.cfg                    # 活动配置，由 grub_args.sh 同步
+└── fonts/unicode.pf2           # 引导菜单字体
 ```
 
-### 4.2 GRUB 配置文件
+shim 只从自身目录取 `grubx64.efi`，签名链在同一目录闭合，因此必须整套复制，
+不能只放 shim。NVRAM 条目 `AirymaxOS` 指向该目录，实际读取的 `grub.cfg` 也就
+是这一份（§4.6）。
+
+### 4.2 GRUB 配置文件（实装行为 + 规划态目标）
+
+0.0.5 的 `/etc/default/grub` 只由 `distro/boot/grub_args.sh` 收敛三项，不写
+`crashkernel`、`agentrt.*`、IOMMU 或大页参数：
 
 ```bash
-# /etc/default/grub —— agent-linux GRUB2 默认配置
+GRUB_TIMEOUT=1
+GRUB_CMDLINE_LINUX="console=ttyS0,115200 console=tty0 loglevel=5 plymouth.enable=0"
+GRUB_DISABLE_OS_PROBER=true
+```
 
+控制台集合按架构派生（x86_64 为 `ttyS0`，aarch64 为 `ttyAMA0`，串口在前、
+`tty0` 在后）；`GRUB_CMDLINE_LINUX` 的其余部分来自配方
+`bootloader --append="loglevel=5 plymouth.enable=0"`。产品不启用
+`GRUB_ENABLE_BLSCFG`，`10_linux` 直接从该文件取参数生成 `menuentry`。
+
+以下是 1.0.x 的目标形态，**规划态（0.0.5 未实装）**：
+
+```bash
+# /etc/default/grub —— 1.0.x 目标配置
 GRUB_TIMEOUT=5
 GRUB_DISTRIBUTOR="agent-linux (AirymaxOS)"
 GRUB_DEFAULT=saved
 GRUB_DISABLE_SUBMENU=true
 GRUB_TERMINAL_OUTPUT="console"
 GRUB_TERMINAL="console"
-GRUB_CMDLINE_LINUX="crashkernel=auto \
-    agentrt.sched_cprime=1 \
-    agentrt.memoryrovol=1 \
-    agentrt.cxl=1 \
-    agentrt.mglru=1 \
-    transparent_hugepage=always \
-    rd.driver.pre=cxl_acpi,cxl_mem \
-    intel_iommu=on iommu=pt \
-    loglevel=7"
+GRUB_CMDLINE_LINUX="crashkernel=auto agentrt.sched_cprime=1 \
+    agentrt.memoryrovol=1 agentrt.cxl=1 agentrt.mglru=1 \
+    transparent_hugepage=always rd.driver.pre=cxl_acpi,cxl_mem \
+    intel_iommu=on iommu=pt loglevel=7"
 GRUB_DISABLE_RECOVERY="true"
 GRUB_ENABLE_BLSCFG=true
 GRUB_ENABLE_CRYPTODISK=y
@@ -383,86 +395,39 @@ GRUB_ENABLE_CRYPTODISK=y
 
 安装器不手工维护该文件：anaconda 安装引导装载程序时以 `/etc/system-release` 派生 `GRUB_DISTRIBUTOR`（`sed 's, release .*$,,g' /etc/system-release`）后写入，再调用 `grub-mkconfig`。因此该路径是安装期的硬依赖——`airymaxos-release` 必须同时提供 `/etc/airymaxos-release`（单行 `<NAME> release <VERSION>`，由 `release/os-release` 派生）与指向它的 `/etc/system-release`（上游 release 包已被 `Obsoletes` 排除，无人代为提供）。文件缺失时 `sed` 以非零退出，而 `grub-mkconfig` 以 `set -e` 运行并在开头 source `/etc/default/grub`，整次配置生成随之中止，anaconda 抛 `BootLoaderError` 并停在交互问句上。
 
-### 4.3 GRUB 菜单条目
+### 4.3 GRUB 菜单条目（实装生成）
 
-```bash
-# /boot/grub2/grub.cfg（自动生成）
+0.0.5 不手写 `grub.cfg`。anaconda 安装引导装载程序时生成一份，`grub_args.sh`
+在装机末段改写 `/etc/default/grub` 后调用 `grub2-mkconfig` 重建，并把结果同步到
+`/boot/efi/EFI/airymaxos/grub.cfg`。菜单只列本产品内核（`GRUB_DISABLE_OS_PROBER=true`），
+根分区按 `PARTUUID` 定位，不存在 LVM `mapper` 路径。
 
-menuentry "agent-linux (AirymaxOS) 1.0.1 (Linux 6.6.0-alk)" {
-    set root=(hd0,gpt2)
-    linux /boot/vmlinuz-6.6.0-alk \
-        root=/dev/mapper/airymaxos--vg-root \
-        ro crashkernel=auto \
-        agentrt.sched_cprime=1 \
-        agentrt.memoryrovol=1 \
-        agentrt.cxl=1 \
-        agentrt.mglru=1 \
-        transparent_hugepage=always \
-        rd.driver.pre=cxl_acpi,cxl_mem \
-        intel_iommu=on iommu=pt \
-        loglevel=7
-    initrd /boot/initramfs-6.6.0-alk.img
-}
+结构示意（非逐字，实际内容由 `grub2-mkconfig` 与内核版本决定）：
 
-menuentry "agent-linux (AirymaxOS) 1.0.1 (recovery mode)" {
-    set root=(hd0,gpt2)
-    linux /boot/vmlinuz-6.6.0-alk \
-        root=/dev/mapper/airymaxos--vg-root \
-        ro single systemd.unit=rescue.target
-    initrd /boot/initramfs-6.6.0-alk.img
+```
+menuentry "AirymaxOS ..." {
+    linux /boot/vmlinuz-<内核版本> root=PARTUUID=<系统分区> ro \
+        console=<串口>,115200 console=tty0 loglevel=5 plymouth.enable=0
+    initrd /boot/initramfs-<内核版本>.img
 }
 ```
 
-### 4.4 Secure Boot 配置
+### 4.4 Secure Boot 配置（**规划态（0.0.5 未实装）**）
 
-agent-linux 启用 Secure Boot，所有内核模块与 GRUB EFI 程序必须签名：
+目标形态：发行版自建 PK/KEK/db 密钥，`sbsign` 签名内核与 GRUB EFI 程序，
+`mokutil` 导入密钥并由固件执行校验。
 
-```bash
-# 1. 生成 Secure Boot 密钥
-openssl req -new -x509 -newkey rsa:2048 \
-    -subj "/CN=AirymaxOS Platform Key/" \
-    -keyout PK.key -out PK.crt -days 3650 -nodes
+0.0.5 的实际形态：安装器不生成密钥、不签名、不导入 MOK；源码树的
+`distro/boot/efi_brand.sh` 只做 ESP 目录与 NVRAM 条目的品牌化，复制的是底座
+openEuler 已签名的 shim/GRUB 套件。Secure Boot 开关由固件决定，产品侧不做
+自动配置。
 
-openssl req -new -x509 -newkey rsa:2048 \
-    -subj "/CN=AirymaxOS Key Exchange Key/" \
-    -keyout KEK.key -out KEK.crt -days 3650 -nodes
+### 4.5 TPM 2.0 度量（**规划态（0.0.5 未实装）**）
 
-openssl req -new -x509 -newkey rsa:2048 \
-    -subj "/CN=AirymaxOS Kernel Signing Key/" \
-    -keyout db.key -out db.crt -days 3650 -nodes
+目标形态：引导各阶段向 TPM 2.0 PCR 记录度量值，并以 `tpm2_pcrread` 取证。
 
-# 2. 签名内核
-sbsign --key db.key --cert db.crt \
-    --output /boot/vmlinuz-6.6.0-alk.signed \
-    /boot/vmlinuz-6.6.0-alk
-
-# 3. 注册密钥到 UEFI 固件
-mokutil --import PK.crt
-mokutil --import KEK.crt
-mokutil --import db.crt
-
-# 4. 验证 shim 链
-mokutil --list-enrolled | grep "AIRYMAXOS"
-```
-
-### 4.5 TPM 2.0 度量
-
-agent-linux 在引导阶段启用 TPM 2.0 度量，记录引导链各阶段哈希：
-
-```bash
-# 查看 TPM 度量值
-tpm2_pcrread -L sha256:0,1,2,3,4,5,6,7
-
-# PCR 寄存器含义：
-# PCR0:  UEFI 固件
-# PCR1:  UEFI 配置
-# PCR2:  Option ROM
-# PCR3:  Option ROM 配置
-# PCR4:  引导加载器（GRUB）
-# PCR5:  GPT 分区表
-# PCR6:  电源状态
-# PCR7:  Secure Boot 状态
-```
+0.0.5 的实际形态：安装器与首启单元都不调用 `tpm2_*`，不注册 TPM 事件日志，
+也没有 PCR 基线。源码树中没有任何 TPM 相关安装代码。
 
 ### 4.6 UEFI 品牌化（NVRAM 条目与 ESP 落点）
 
@@ -537,210 +502,187 @@ minimal 变体不加 `rhgb`：它没有画面可换，留下逐行日志更便�
 
 ## 5. kickstart 自动安装配置
 
-> **0.0.4 交付态（2026-11-02）**：实际交付的配方仍为
-> `distro/kickstart/airymaxos-minimal.ks` 与 `airymaxos-workstation.ks`，
-> 但分区不再走 `autopart`：`%pre` 调用 `disk-select.sh` 生成逐项 `--ondisk`
+> **0.0.5 交付态（2026-12-10）**：实际交付的配方只有
+> `distro/kickstart/airymaxos-minimal.ks` 与 `airymaxos-workstation.ks`。
+> 分区不走 `autopart`：`%pre` 调用 `disk-select.sh` 生成逐项 `--ondisk`
 > 的片段并 `%include`，系统分区与数据分区分离（§3.6）。两份配方共用同一份
-> 选盘规则，构建期由 `tools/ks_embed.py` 展开。
+> 选盘规则，构建期由 `tools/ks_embed.py` 把 `install-lib.sh`、`disk-select.sh`
+>（以及安装段的 `rtc-sync.sh`）展开进脚本段。
 >
-> **0.0.3 交付态（2026-10-18）**：本章 §5.1/§5.2 保留 1.0 目标形态（`cdrom`
-> 源、Btrfs/LVM 布局）；0.0.3 交付的配方以 openEuler 24.03 LTS-SP2 官方
-> `url` 仓库在线组装、`autopart --type=plain --fstype=ext4` 收敛首版装机面。
-> 口径收敛决策见《0.0.3 极境OS任务方案》M-03 实施注记；Btrfs/LVM 随 0.1.x
-> 的 M-14/M-15 再评估。以下示例中的账户、服务与包名以交付配方为准
-> （见 §5.4~§5.6）。
+> **历史口径**：0.0.3 曾以 `cdrom` 源与 `autopart --type=plain --fstype=ext4`
+> 收敛首版装机面；0.0.4 起改为 `url` 源 + 离线载荷仓库 + 显式分区。§5.2 的
+> Btrfs/LVM 示例与 §5.3 的 PMEM 片段仍是 1.0 目标形态，**规划态（0.0.5 未实装）**；
+> 账户、服务与包名一律以 §5.1/§5.4/§5.5 的交付配方为准。
 
-### 5.1 最小安装 kickstart（Btrfs 子卷方案）
+### 5.1 最小安装 kickstart（实装）
 
-```kickstart
-# /usr/lib/airymaxos/installer/airymaxos-minimal.ks
-# agent-linux (AirymaxOS) 最小安装 kickstart 配置
-
-install
-cdrom
-
-lang en_US.UTF-8
-keyboard us
-timezone Asia/Shanghai --isUtc
-
-network --bootproto=dhcp --device=eth0 --activate
-network --hostname=airymaxos-min
-
-rootpw --iscrypted $6$rounds=5000$saltsalt$hashhashhash
-user --name=airymax --groups=wheel --shell=/bin/bash \
-    --iscrypted --password=$6$rounds=5000$saltsalt$hashhashhash
-
-# 分区方案：Btrfs 子卷
-clearpart --all --initlabel --disklabel=gpt
-part /boot/efi --fstype=efi --size=200
-part /boot --fstype=xfs --size=1024
-part btrfs.01 --fstype=btrfs --size=1 --grow
-
-btrfs none --label=airymaxos btrfs.01
-btrfs / --subvol --name=@ btrfs.01
-btrfs /home --subvol --name=@home btrfs.01
-btrfs /var --subvol --name=@var btrfs.01
-btrfs /opt --subvol --name=@opt btrfs.01
-btrfs /.snapshots --subvol --name=@snapshots btrfs.01
-
-bootloader --location=mbr --boot-drive=sda \
-    --append="agentrt.sched_cprime=1 agentrt.memoryrovol=1"
-
-%packages --nobase
-@core
-@base
-airymaxos-kernel
-airymaxos-system
-%end
-
-%post --log=/root/airymax-post.log
-set -eu
-systemctl set-default multi-user.target
-# 无可登录账户的介质不具备「OS 能运行」的前提：自检失败即中止安装
-[ "$(passwd -S root | awk '{print $2}')" = "P" ]
-chage -d 0 root
-btrfs subvolume snapshot / /.snapshots/post-install/$(date +%Y%m%d)
-%end
-
-reboot
-```
-
-### 5.2 完整安装 kickstart（LVM 方案）
+安装界面为 Anaconda `text` 模式；安装器内核参数由 `build-iso.sh` 注入
+`console=<串口>,115200 console=tty0 inst.lang=en_US.UTF-8`，因此**安装界面是英文**
+（VT 字体 `latarcyrheb-sun16` 无 CJK 字形，285H 装机实测）；装出来的系统语言
+仍由配方的 `lang zh_CN.UTF-8` 决定。交付配方的关键段落：
 
 ```kickstart
-# /usr/lib/airymaxos/installer/airymaxos-full.ks
-# agent-linux (AirymaxOS) 完整安装 kickstart 配置
-
-install
-cdrom
-
+text
 lang zh_CN.UTF-8
 keyboard us
-timezone Asia/Shanghai --isUtc
+timezone Asia/Shanghai --utc
 
-network --bootproto=dhcp --device=eth0 --activate
-network --hostname=airymaxos
+# 在线源 + ISO 内离线载荷仓库；airymaxos-kernel 优先从 cost=1 的离线仓库解析
+url --url=https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/$basearch/
+repo --name=airymaxos-offline --baseurl=file:///run/install/repo/airymax/Packages --cost=1
+repo --name=update --baseurl=https://repo.openeuler.org/openEuler-24.03-LTS-SP3/update/$basearch/ --cost=100
 
-rootpw --iscrypted $6$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-user --name=airymax --groups=wheel,airymaxos --iscrypted \
-    --password=$6$yyyyyyyyyyyy
+# 控制台集合不写 --append（串口名随架构变化），统一由 boot/grub_args.sh 收敛
+bootloader --timeout=1 --append="loglevel=5 plymouth.enable=0"
 
-# 分区方案：LVM + PMEM 预留
-clearpart --all --initlabel --disklabel=gpt
-part /boot/efi --fstype=efi --size=600
-part /boot --fstype=ext4 --size=1024
-part pv.01 --size=1 --grow
+# 选盘、布局与选盘记录的唯一实现
+%pre --erroronfail --log=/tmp/airymax-disk.log
+# %airy-embed: install-lib.sh
+# %airy-embed: disk-select.sh
+airy_pre /tmp/airymax-disk.ks /tmp/airymax-disk.json
+%end
+%include /tmp/airymax-disk.ks
 
-volgroup airymaxos-vg --pesize=4096 pv.01
-logvol / --vgname=airymaxos-vg --name=root --fstype=xfs --size=102400
-logvol /home --vgname=airymaxos-vg --name=home --fstype=xfs --size=51200
-logvol /var --vgname=airymaxos-vg --name=var --fstype=xfs --size=204800
-logvol /var/lib/agentrt --vgname=airymaxos-vg --name=agentrt --fstype=xfs --size=102400
-logvol swap --vgname=airymaxos-vg --name=swap --fstype=swap --size=16384
+network --bootproto=dhcp --activate --hostname=airymax-pc
+rootpw --iscrypted $6$airy003root0x01$...
+user --name=amuser --gecos="Airymax User" --groups=wheel --iscrypted --password=$6$airy003user0x01$...
 
-bootloader --location=mbr --append="crashkernel=auto rd.agentrt.sched_cprime=1 rd.agentrt.memoryrovol=1"
+firewall --enabled --service=ssh
+firstboot --disable
 
-%packages
-@airymaxos-base
-@airymaxos-kernel
-@airymaxos-services
-@airymaxos-cognition
-@airymaxos-memory
-@airymaxos-security
-@airymaxos-system
-airymaxos-kernel-core
-airymaxos-kernel-modules
-airymaxos-kernel-tools
-airymaxos-cognition-core
-airymaxos-memory-core
-airymaxos-security-cupolas
-airymaxos-sdk-python
-airymaxos-sdk-rust
-airymaxos-sdk-go
-airymaxos-sdk-java
-# CJK 字体与输入法
-airymaxos-fonts-cjk-zh-cn
-airymaxos-fonts-cjk-ja
-ibus
-ibus-libpinyin
--exclude
--kernel-debug
+%packages --nocore
+@airymax-core
+airymaxos-kernel
+airymaxos-firmware
+airymaxos-release
+airymaxos-system
+glibc-langpack-en
+glibc-langpack-zh
+-kernel
+-kernel-tools
+-openEuler-release
+-openEuler-latest-release
+%end
+
+# 目标根：留存选盘记录
+%post --nochroot --erroronfail --log=/mnt/sysroot/root/airymax-disk.log
+# %airy-embed: install-lib.sh
+# %airy-embed: disk-select.sh
+airy_keep
+%end
+
+# 安装段八步：release → system → disk → accounts → target → boot-set → grub → rtc
+%post --log=/root/airymax-post.log
+set -eu
+# %airy-embed: install-lib.sh
+# %airy-embed: rtc-sync.sh
+airy_trap INSTALL
+...
+set_default multi-user.target
+boot_set.sh --root=/            # 服务启用清单 SSoT
+grub_args.sh --append ''        # 收敛 console 集合与 1 秒菜单
+%end
+```
+
+`%post` 依次断言 `airymaxos-release`、`airymaxos-system`、`/usr/bin/airy-disk`、
+`/etc/fstab` 的 `persist` 结果与两个账户状态；任一步失败即写 `AIRYMAX-INSTALL-FAIL
+reason=...` 并中止安装。最小剖面导出包清单到 `/etc/airymaxos-packages`。
+
+### 5.2 工作站安装 kickstart（实装）
+
+0.0.5 的完整安装对应 `distro/kickstart/airymaxos-workstation.ks`，与最小剖面共用
+同一套 `%pre` 选盘 / `%include` 布局、同一份 `boot_set.sh` 启用清单和同一段
+`grub_args.sh` 收尾；差异只在包清单与图形会话。分区仍是 §3.6 的 ext4 布局，
+**不是 LVM**，也没有 PMEM 预留。
+
+```kickstart
+text
+lang zh_CN.UTF-8
+keyboard us
+timezone Asia/Shanghai --utc
+
+url --url=https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/$basearch/
+repo --name=airymaxos-offline --baseurl=file:///run/install/repo/airymax/Packages --cost=1
+
+bootloader --timeout=1 --append="loglevel=5 plymouth.enable=0"
+%pre --erroronfail --log=/tmp/airymax-disk.log
+# %airy-embed: install-lib.sh
+# %airy-embed: disk-select.sh
+airy_pre /tmp/airymax-disk.ks /tmp/airymax-disk.json
+%end
+%include /tmp/airymax-disk.ks
+
+network --bootproto=dhcp --activate --hostname=airymax-pc
+rootpw --iscrypted $6$airy003root0x01$...
+user --name=amuser --gecos="Airymax User" --groups=wheel --iscrypted --password=$6$airy003user0x01$...
+firewall --enabled --service=ssh
+firstboot --disable
+
+%packages --nocore
+@airymax-core
+@^airymax-workstation
+airymaxos-kernel
+airymaxos-firmware
+airymaxos-kernel-devel
+airymaxos-system
+alsa-utils
+plymouth
+elfutils
+glibc-langpack-en
+glibc-langpack-zh
+glibc-langpack-ja
+glibc-langpack-ko
+-kylin-ai*
+-kernel
+-kernel-tools
+-openEuler-release
+-openEuler-latest-release
 %end
 
 %post --log=/root/airymax-post.log
 set -eu
-
-# 启用 12 个 daemon。0.0.3 不执行此段：二进制随 airymaxos-services 交付，
-# 提前启用会让冷启动进入 degraded（见 §5.6 与 M-17）。
-for svc in gateway cogn dev sched audit net logger sec mem vfs config \
-           macro-superv; do
-    systemctl enable "agentrt-${svc}.service"
-done
-
-# 配置默认 locale 与时区
-localectl set-locale LANG=zh_CN.UTF-8
-timedatectl set-timezone Asia/Shanghai
-
-# 启用 MemoryRovol PMEM 挂载点
-mkdir -p /var/lib/agentrt/memoryrovol/pmem
-if [ -e /dev/pmem0 ]; then
-    mkfs.xfs -m dax=inode -f /dev/pmem0
-    echo "/dev/pmem0 /var/lib/agentrt/memoryrovol/pmem xfs dax 0 0" >> /etc/fstab
-fi
-
-# 启用 MGLRU 多代 LRU
-echo "y" > /sys/kernel/mm/lru_gen/enabled
-echo "1000" > /sys/kernel/mm/lru_gen/min_ttl_ms
-
-# 配置大页
-echo "vm.nr_hugepages = 1024" > /etc/sysctl.d/99-airymaxos-hugepage.conf
-echo "hugetlbfs /var/lib/agentrt/hugepages hugetlbfs mode=1770,gid=1000 0 0" >> /etc/fstab
-mkdir -p /var/lib/agentrt/hugepages
-
-%end
-
-reboot
-```
-
-### 5.3 PMEM 专用 kickstart 片段
-
-当系统配有 PMEM 设备时，kickstart 须包含 PMEM 分区配置：
-
-```bash
-# PMEM 分区配置片段
-%post
-
-PMEM_DEV=$(ndctl list -R | jq -r '.[0].dev' | sed 's/namespace/pmem/')
-
-if [ -n "$PMEM_DEV" ]; then
-    mkfs.xfs -m dax=inode /dev/${PMEM_DEV}p1
-    mkdir -p /var/lib/agentrt/memory_rovol/L1_raw
-    echo "/dev/${PMEM_DEV}p1 /var/lib/agentrt/memory_rovol/L1_raw xfs dax 0 0" \
-        >> /etc/fstab
-    mount /var/lib/agentrt/memory_rovol/L1_raw
-    xfs_io -c "statx -v" /var/lib/agentrt/memory_rovol/L1_raw \
-        | grep STATX_ATTR_DAX
-fi
+# %airy-embed: install-lib.sh
+# %airy-embed: rtc-sync.sh
+airy_trap INSTALL
+...
+set_default graphical.target
+boot_set.sh --root=/            # 含 lightdm、airymax-desktop-ready
+grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 %end
 ```
+
+配方不启用任何 `agentrt-*.service`；`agentrt.target` 的启用边界见 §5.6。
+`localectl`/`timedatectl` 不在 `%post` 中调用，时区与语言由 `timezone`/`lang`
+指令直接落盘，避免依赖目标根里不可用的 systemd 总线。MGLRU、大页与
+`/dev/pmem0` 挂载均不在配方内（PMEM 见 §3.4 的规划态说明）。
+
+### 5.3 PMEM 专用 kickstart 片段（**规划态（0.0.5 未实装）**）
+
+目标形态：PMEM 机型追加 `%post`，经 `ndctl` 创建 fsdax 命名空间、`mkfs.xfs`
+后写入独立挂载点，并用 `xfs_io statx` 校验 DAX 属性。
+
+0.0.5 的实际形态：两份配方都没有 PMEM 片段，也没有 `ndctl`/`jq` 依赖；
+`/dev/pmem0` 不进入 `/etc/fstab`。需要 PMEM 持久化的场景由运行期
+（`health_check.sh` 探测）或后续版本的独立组件承担，不属安装器职责。
 
 ### 5.4 账户与初始凭据（SSoT）
 
-0.0.3 的无人值守安装没有交互建号环节，账户必须在安装结束后立即可用，否则
+0.0.5 的无人值守安装没有交互建号环节，账户必须在安装结束后立即可用，否则
 控制台与 UKUI 桌面都没有入口。账户契约的唯一来源是
 `distro/kickstart/airymaxos-minimal.ks` 与 `airymaxos-workstation.ks`，两剖面
 保持一致：
 
 | 项目 | 取值 | 约束 |
 |------|------|------|
-| root 口令 | SHA-512 crypt 哈希 + `--iscrypted` | 禁止明文；哈希常量后缀 `0x01` 标识初始代次 |
-| root 首次登录 | `chage -d 0 root` | 安装后强制改密，仅用于首次控制台接管 |
-| 初始用户 | `airymax`，`wheel` 组 | lightdm/UKUI 的登录主体，口令同样以哈希落盘 |
-| 账户自检 | `%post` 中 `acct_ok <user>`（`passwd -S` 状态必须为 `P`） | 失败即 `fail <token>`，串口标记带 `reason=` 归因 |
+| root 口令 | SHA-512 crypt 哈希 + `--iscrypted` | 禁止明文；哈希盐后缀 `0x01` 标识初始代次 |
+| root 首登策略 | 不强制改密 | 配方无 `chage`；交付口令为固定值，生产须立即轮换 |
+| 初始用户 | `amuser`，`wheel` 组 | UKUI/lightdm 的登录主体；口令交付为空（`passwd -d amuser`） |
+| sudo | `wheel` 组 NOPASSWD | 由 `airymaxos-release` 的 sudoers 片段落盘，非 kickstart |
+| 账户自检 | `%post` 中 `acct_req root sha512` 与 `acct_req amuser empty` | 失败即 `airy_fail INSTALL ...`，串口标记带 `reason=` 归因 |
 
 初始口令哈希是仓库内的唯一凭据载体，明文不入库、不入文档。轮换初始凭据时
-同时改写两份配方并递增哈希盐后缀，避免两剖面漂移。生产环境应在首次登录后
-立即改密；root 的过期策略由 `chage -d 0` 强制。
+同时改写两份配方并递增哈希盐后缀，避免两剖面漂移。空口令的 `amuser` 仅用于
+首启接管，生产环境应在首次登录后立即改密并收回免密 sudo。
 
 ### 5.5 工作站图形会话（lightdm + UKUI）
 
@@ -752,8 +694,11 @@ fi
 1. `%post` 以 `systemctl --root=/ set-default graphical.target` 设定默认目标，判据是
    `/etc/systemd/system/default.target` 的符号链接落盘状态（安装器 chroot 内没有
    systemd 总线，见 §9.3.9）；
-2. kickstart `services --enabled=lightdm airymax-desktop-ready` 显式启用显示
-   管理器与就绪探针，包自身 `%post` 不做启用（OS-OPS-010 的同一条原则）；
+2. 启用不写在 kickstart 的 `services` 指令里，而是由 `%post` 调用
+   `boot_set.sh --root=/` 按 `/usr/lib/airymaxos/boot-set` 清单离线落位
+   （含 lightdm 与 `airymax-desktop-ready`），经 `is-enabled` 回读判据；
+   `%post` 另执行一次 `systemctl --root=/ preset-all`，包自身不做启用
+   （OS-OPS-010 的同一条原则）；
 3. `airymaxos-release` 安装 `/etc/lightdm/lightdm.conf.d/50-airymax.conf`，以
    `[Seat:*] user-session=ukui` 指定会话；`ukui-greeter` 自带
    `95-ukui-greeter.conf` 接入 lightdm；
@@ -776,10 +721,10 @@ fi
 不是可忽略的告警。桌面资产的安装归属、六条集成铁律与冻结点核对表见
 `distro/desktop/README.md`。
 
-### 5.6 0.0.3 的启用边界（M-17）
+### 5.6 启用边界（0.0.5 沿用，M-17）
 
 `agentrt.target` 通过 `Requires=` 聚合 12 个 daemon 与 `agentrt-firstboot.service`。
-0.0.3 只交付 systemd 单元与运行时脚本，12 个 `/usr/sbin/*_d` 随 0.1.x 的
+0.0.5 只交付 systemd 单元与运行时脚本，12 个 `/usr/sbin/*_d` 随 0.1.x 的
 `airymaxos-services` 交付，首启依赖的 LSM 就绪探针同样尚未闭环。此时若启用
 任一单元，冷启动会因 `ExecStart` 缺失或探针未就绪进入 degraded，违背
 「OS 能正常运行」的验收口径。
@@ -806,54 +751,52 @@ fi
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│ 1. 引导加载（BIOS/UEFI）                                       │
-│    └→ 加载 airymaxos-installer kernel + initramfs             │
+│ 1. 固件引导（BIOS/UEFI）                                      │
+│    └→ 底座 ISO 的 shim/GRUB → 内核 KARGS console=<串口>,115200 │
+│       console=tty0 inst.ks=hd:LABEL=AIRYMAXOS:/ks.cfg          │
 ├───────────────────────────────────────────────────────────────┤
-│ 2. Anaconda 启动                                              │
-│    └→ 读取 kickstart 配置（无人值守）/ 进入 TUI（交互式）      │
+│ 2. Anaconda text 模式启动                                     │
+│    └→ 读取注入的 kickstart，无人值守                           │
 ├───────────────────────────────────────────────────────────────┤
-│ 3. 硬件检测                                                   │
-│    └→ CPU / 内存 / 磁盘 / NIC / NUMA / CXL / PMEM 检测        │
+│ 3. 硬件探测                                                   │
+│    └→ Anaconda 标准探测（CPU/内存/磁盘/NIC）；无 CXL/PMEM 探测 │
 ├───────────────────────────────────────────────────────────────┤
-│ 4. 选择安装模式                                               │
-│    └→ 最小 / 完整 / 自定义                                    │
+│ 4. 选盘                                                       │
+│    └→ %pre：disk-select.sh 选出唯一内置盘，写 /tmp/airymax-disk.ks │
 ├───────────────────────────────────────────────────────────────┤
-│ 5. 分区与文件系统                                             │
-│    └→ 创建 Btrfs 子卷 / LVM + PMEM DAX 挂载点                │
+│ 5. 分区（§3.6）                                               │
+│    └→ GPT：ESP 600M + /boot 1G + swap 8G + /（20G 或 grow）+ /data（grow），全 ext4；BIOS 腿另加 1M biosboot │
 ├───────────────────────────────────────────────────────────────┤
-│ 6. RPM 包安装                                                │
-│    └→ dnf install --installroot=/mnt/sysimage airymaxos-*     │
+│ 6. 包安装                                                     │
+│    └→ 安装源：openEuler url + ISO 内离线载荷仓库               │
 ├───────────────────────────────────────────────────────────────┤
-│ 7. 引导加载器安装                                             │
-│    └→ grub2-install + grub2-mkconfig + Secure Boot 签名       │
+│ 7. 引导装载器                                                 │
+│    └→ 底座已签名 shim/GRUB 装入 ESP；无自签与 Secure Boot 配置 │
 ├───────────────────────────────────────────────────────────────┤
-│ 8. 后置配置                                                   │
-│    └→ locale + 时区 + 用户 + 网络 + sched_tac 用户态调度器 + 快照 │
+│ 8. %post 八步                                                 │
+│    └→ release → system → disk(fstab) → accounts → target →     │
+│       boot-set → grub → rtc                                    │
 ├───────────────────────────────────────────────────────────────┤
-│ 9. 重启进入系统                                              │
-│    └→ 加载 airymaxos-kernel + 启动 systemd + 启动 12 daemon   │
+│ 9. 重启进系统                                                 │
+│    └→ systemd（multi-user 或 graphical）；首启属系统镜像，不由安装器执行 │
 └───────────────────────────────────────────────────────────────┘
 ```
 
 ### 6.2 安装日志
 
-安装日志位于 `/var/log/agentrt-install.log`：
+0.0.5 没有统一的 `/var/log/agentrt-install.log`。安装器只写 Anaconda 自身的
+`/tmp/anaconda.log`、`/tmp/packaging.log`、`/tmp/storage.log` 等（安装器环境，
+重启即消失），产品侧另有四类落点：
 
-```
-2026-07-09 10:00:00 [INFO] agent-linux 安装器启动
-2026-07-09 10:00:01 [INFO] 安装模式: 完整安装
-2026-07-09 10:00:02 [INFO] 分区方案: Btrfs 子卷
-2026-07-09 10:00:05 [INFO] 网络: DHCP, eth0
-2026-07-09 10:00:10 [INFO] 用户配置完成
-2026-07-09 10:00:15 [INFO] 开始安装包（1240 个）
-2026-07-09 10:08:30 [INFO] 包安装完成
-2026-07-09 10:08:35 [INFO] GRUB 配置完成
-2026-07-09 10:08:40 [INFO] 服务启用: gateway_d, cogn_d, ...
-2026-07-09 10:08:45 [INFO] dnf 仓库配置完成
-2026-07-09 10:08:50 [INFO] MGLRU 配置完成
-2026-07-09 10:08:55 [INFO] 安装后快照创建完成
-2026-07-09 10:09:00 [INFO] agent-linux 完整安装完成
-```
+| 落点 | 内容 | 生命周期 |
+|------|------|----------|
+| 串口 / `tty0` | `AIRYMAX-*` 标记（`INSTALL`、`DISK-OK`、`BOOT-SET`、`GRUB`、`EFI-SKIP/FAIL`、`DESKTOP-READY/FAIL`） | 验收即时捕获 |
+| `/tmp/airymax-disk.log` | `%pre` 选盘过程 | 安装器环境，装完消失 |
+| `/root/airymax-disk.log`、`/root/airymax-post.log` | 选盘记录副本与 `%post` 全程 | 随目标系统保留 |
+| `/var/log/airymax/*.log` | 品牌化等分项日志（如 `efi-brand.log`） | 随目标系统保留 |
+
+归因以串口标记为准：`%post` 的每一步都有 `airy_step <n> 8 <name>` 与失败时的
+`AIRYMAX-INSTALL-FAIL reason=<token>`，不需要回读安装器日志。
 
 ---
 
@@ -861,108 +804,45 @@ fi
 
 ### 7.1 ISO 构建脚本
 
-```bash
-#!/bin/bash
-# /usr/lib/airymaxos/scripts/build_iso.sh
-# 构建 agent-linux 安装 ISO 镜像
-
-set -euo pipefail
-VERSION=${1:-1.0.1}
-ARCH=${2:-x86_64}
-WORK_DIR=/var/tmp/airymaxos-iso
-ISO_NAME=airymaxos-${VERSION}-${ARCH}.iso
-
-echo "[1/6] 准备工作目录"
-rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR"/{LiveOS,isolinux,images,Packages,repodata,EFI/BOOT}
-
-echo "[2/6] 复制内核与 initramfs"
-cp /boot/vmlinuz-6.6.0-alk "$WORK_DIR/isolinux/vmlinuz"
-cp /boot/initramfs-6.6.0-alk.img "$WORK_DIR/isolinux/initrd.img"
-
-echo "[3/6] 复制 kickstart 与 GRUB EFI"
-cp /usr/lib/airymaxos/installer/airymaxos-default.ks "$WORK_DIR/isolinux/ks.cfg"
-cp /boot/efi/EFI/airymaxos/grubx64.efi "$WORK_DIR/EFI/BOOT/BOOTX64.EFI"
-
-echo "[4/6] 创建 isolinux 配置"
-cat > "$WORK_DIR/isolinux/isolinux.cfg" <<EOF
-DEFAULT airymaxos
-PROMPT 0
-TIMEOUT 30
-
-LABEL airymaxos
-    MENU LABEL agent-linux (AirymaxOS) ${VERSION}
-    KERNEL /isolinux/vmlinuz
-    APPEND initrd=/isolinux/initrd.img \
-        inst.stage2=hd:LABEL=AIRYMAXOS \
-        inst.ks=hd:LABEL=AIRYMAXOS:/isolinux/ks.cfg \
-        agentrt.memoryrovol=1 airy.sec_d=1
-EOF
-
-echo "[5/6] 复制 RPM 包并生成仓库"
-find /root/rpmbuild/RPMS -name "*.rpm" -exec cp {} "$WORK_DIR/Packages/" \;
-createrepo_c "$WORK_DIR/Packages/"
-cp /etc/pki/rpm-gpg/RPM-GPG-KEY-airymaxos "$WORK_DIR/"
-
-echo "[6/6] 生成 ISO 镜像"
-mkisofs -o "$ISO_NAME" \
-    -b isolinux/isolinux.bin \
-    -c isolinux/boot.cat \
-    -no-emul-boot -boot-load-size 4 -boot-info-table \
-    -eltorito-alt-boot \
-    -e EFI/BOOT/BOOTX64.EFI \
-    -no-emul-boot \
-    -J -R -V AIRYMAXOS -T \
-    "$WORK_DIR/"
-
-implantisomd5 "$ISO_NAME"
-sha256sum "$ISO_NAME" > "${ISO_NAME}.sha256"
-
-# GPG 签名 ISO
-gpg --detach-sign --armor -u "iso-sign@airymaxos.dev" "$ISO_NAME"
-
-echo "[完成] ISO 镜像已生成: $ISO_NAME"
-```
-
-### 7.2 QCOW2 镜像构建
+0.0.5 不做从零组装，而是以 openEuler 官方安装介质为底座注入产品配方。实际入口
+是 `distro/scripts/build-iso.sh`：
 
 ```bash
-#!/bin/bash
-# /usr/lib/airymaxos/scripts/build_qcow2.sh
-# 构建 agent-linux 虚拟机 QCOW2 镜像
-
-set -euo pipefail
-VERSION=${1:-1.0.1}
-ARCH=${2:-x86_64}
-IMG_NAME=airymaxos-${VERSION}-${ARCH}.qcow2
-SIZE=20G
-
-echo "[1/4] 创建 QCOW2 镜像（${SIZE}）"
-qemu-img create -f qcow2 "$IMG_NAME" "$SIZE"
-
-echo "[2/4] 启动虚拟机执行 kickstart 安装"
-qemu-system-${ARCH} \
-    -m 4096 -smp 4 \
-    -drive file="$IMG_NAME",format=qcow2,if=virtio \
-    -cdrom airymaxos-${VERSION}-${ARCH}.iso \
-    -kernel /boot/vmlinuz-6.6.0-alk \
-    -initrd /boot/initramfs-6.6.0-alk.img \
-    -append "inst.ks=file:/isolinux/ks.cfg \
-             console=ttyS0 \
-             agentrt.sched_cprime=1" \
-    -nographic \
-    -serial mon:stdio
-
-echo "[3/4] 安装 cloud-init（用于云镜像定制）"
-virt-customize -a "$IMG_NAME" --install cloud-init
-
-echo "[4/4] 压缩镜像"
-qemu-img convert -O qcow2 -c "$IMG_NAME" "${IMG_NAME}.compressed"
-mv "${IMG_NAME}.compressed" "$IMG_NAME"
-
-echo "[完成] QCOW2 镜像已生成: $IMG_NAME"
-qemu-img info "$IMG_NAME"
+distro/scripts/build-iso.sh \
+    --iso <openEuler-24.03-LTS-SP3-*.iso> \
+    --ks  <投影后的 kickstart> \
+    --out <源码区之外的产物目录> \
+    --arch x86_64
 ```
+
+构建做的事（均为源码树行为）：
+
+1. **内核参数**：未显式给 `--kargs` 时按架构派生
+   `console=<串口>,115200 console=tty0 inst.lang=en_US.UTF-8`（x86_64 为
+   `ttyS0`，aarch64 为 `ttyAMA0`），写入 BIOS 与 UEFI 两套引导项；
+2. **kickstart 注入**：`mkksiso` 把配方按契约名映射到 ISO 根 `/ks.cfg`，
+   引导项引用 `inst.ks=hd:LABEL=<卷标>:/ks.cfg`；`mkksiso` 需挂载源 ISO，
+   实体机与 CI 均以 root 执行；
+3. **卷标重建**：`xorriso` 以 `--volid AIRYMAXOS`（或 `--volid` 指定值）重写，
+   保证引导项里的卷标与最终介质一致，并以 `volid_check` 复核；
+4. **校验和**：`implantisomd5` 写入主卷描述符应用数据区，`checkisomd5` 复核，
+   支持 dracut 的 `rd.live.check`；
+5. **三元一致性**：`distro/tools/isohybrid_sync.py` 校验 El Torito、MBR 与 GPT
+   三处引导记录的几何一致性，且必须早于校验块注入；
+6. **签名**：可选分离签名，产物与 `.asc` 同目录。
+
+命令依赖 `xorriso`、`implantisomd5`/`checkisomd5`、`isohybrid` 等工具，缺一即
+在预检阶段报错，不做静默降级。
+
+### 7.2 QCOW2 镜像构建（**规划态（0.0.5 未实装）**）
+
+源码树没有 `build_qcow2.sh`，也没有 `qemu-img`/`virt-customize` 的镜像组装
+步骤。0.0.5 的实际做法是用 `distro/scripts/install-test.sh` 创建空 qcow2，
+挂载安装 ISO 冷启动完成真实安装，再由验收脚本从串口判定结果；该 qcow2 是
+测试载体，不是可分发的云镜像。
+
+QCOW2 成品镜像（预装 cloud-init、压缩交付）属后续版本目标，本节不再保留
+未经实现校验的脚本示例。
 
 ### 7.3 介质写入（烧录）
 
@@ -1098,9 +978,13 @@ start address ... larger than number of readable blocks`——被切掉的正是
 
 ---
 
-## 8. cloud-init 云镜像定制
+## 8. cloud-init 云镜像定制（**规划态（0.0.5 未实装）**）
 
-### 8.1 默认 cloud-init 配置
+0.0.5 不交付云镜像，`distro/` 下没有 cloud-init 配置模板，`airymaxos-cloud-init`
+包也不存在。本章保留目标形态与字段口径，供后续版本实现时对照；示例中的
+`airymaxos-services-*` 等包名同属规划态。
+
+### 8.1 默认 cloud-init 配置（**规划态**）
 
 ```yaml
 # /etc/cloud/cloud.cfg.d/99-airymaxos.cfg
@@ -1155,7 +1039,7 @@ runcmd:
     echo "1000" > /sys/kernel/mm/lru_gen/min_ttl_ms
 ```
 
-### 8.2 用户自定义 cloud-init 配置
+### 8.2 用户自定义 cloud-init 配置（**规划态**）
 
 ```yaml
 # user-data 示例（用户上传到云平台）
@@ -1190,72 +1074,40 @@ runcmd:
 
 ### 9.1 测试矩阵
 
-| 测试场景 | 安装模式 | 架构 | 文件系统 | Secure Boot | TPM | 通过标准 |
-|---------|----------|------|----------|-------------|-----|----------|
-| 最小安装 | Minimal | x86_64 | Btrfs | 关 | 无 | 引导成功 |
-| 最小安装 | Minimal | aarch64 | Btrfs | 关 | 无 | 引导成功 |
-| 完整安装 | Full | x86_64 | LVM | 开 | 2.0 | 引导 + 服务启动 |
-| 完整安装 | Full | aarch64 | Btrfs | 开 | 2.0 | 引导 + 服务启动 |
-| PMEM 安装 | Full | x86_64 | Btrfs + DAX | 开 | 2.0 | MemoryRovol L1 启用 |
-| kickstart | Minimal | x86_64 | Btrfs | 关 | 无 | 无人值守完成 |
-| QCOW2 部署 | Minimal | x86_64 | Btrfs | 关 | 无 | cloud-init 完成 |
+0.0.5 的验收由 `distro/scripts/install-test.sh` 承担，矩阵是两个正交维度
+（架构 × 固件）而不是渲染模式：
+
+| 架构 | 固件 | 文件系统 | Secure Boot | TPM | 通过标准 |
+|------|------|----------|-------------|-----|----------|
+| x86_64 | BIOS | ext4（§3.6） | 不配置 | 无 | 串口出现登录哨兵且首启单元成功 |
+| x86_64 | UEFI | ext4（§3.6） | 不配置（底座 shim） | 无 | 同上，另断言 ESP 品牌目录 |
+| aarch64 | UEFI | ext4（§3.6） | 不配置（底座 shim） | 无 | 同上 |
+
+规划态（未进入测试矩阵）：工作站桌面腿的独立场景、PMEM/DAX、TPM 2.0 度量、
+QCOW2 云镜像与 cloud-init 定制。
 
 ### 9.2 自动化安装测试
 
+实际入口是 `distro/scripts/install-test.sh`，不依赖 `virt-install`/`virsh`/
+SSH，直接以 QEMU 串口日志判定：
+
 ```bash
-#!/bin/bash
-# tests-linux/install/test_install.sh [IND]
-# 自动化安装测试
-
-set -euo pipefail
-
-ISO_PATH="$1"
-TEST_VM_NAME="airymaxos-test-$$"
-
-if [ -z "$ISO_PATH" ]; then
-    echo "Usage: test_install.sh <iso_path>"
-    exit 1
-fi
-
-# 1. 创建测试 VM
-virt-install \
-    --name "$TEST_VM_NAME" \
-    --memory 4096 \
-    --vcpus 2 \
-    --disk size=40 \
-    --cdrom "$ISO_PATH" \
-    --os-variant fedora38 \
-    --noautoconsole \
-    --wait 30
-
-# 2. 等待安装完成（最长 30 分钟）
-TIMEOUT=1800
-ELAPSED=0
-while [ $ELAPSED -lt $TIMEOUT ]; do
-    STATE=$(virsh domstate "$TEST_VM_NAME" 2>/dev/null || echo "unknown")
-    if [ "$STATE" = "shut off" ]; then
-        echo "安装完成，VM 已关机"
-        break
-    fi
-    sleep 30
-    ELAPSED=$((ELAPSED + 30))
-    echo "等待安装完成... ${ELAPSED}s"
-done
-
-# 3. 启动 VM 验证
-virsh start "$TEST_VM_NAME"
-sleep 30
-
-# 4. SSH 验证
-ssh -o StrictHostKeyChecking=no agentrt@localhost \
-    "uname -r && systemctl is-active gateway_d" || exit 1
-
-# 5. 清理
-virsh destroy "$TEST_VM_NAME"
-virsh undefine "$TEST_VM_NAME"
-
-echo "OK: 安装测试通过"
+distro/scripts/install-test.sh \
+    --iso <airymaxos-*.iso> \
+    --out <源码区之外的产物目录> \
+    --arch x86_64 \
+    --firmware both
 ```
+
+要点：
+
+- `--firmware` 取 `bios`、`uefi` 或 `both`，缺省 `bios`；`both` 声明「能测就测
+  两条腿」，宿主机缺对应固件时该腿记 skip 而不是失败；
+- 每条腿两阶段：先用空 40G qcow2 从 ISO 冷启动完成安装，再重启进入系统；
+- 判定只读串口日志（`run-FW-N/*.log`），`BOOT_FAIL` 规则即时捕获
+  `AIRYMAX-*FAIL` 标记，不轮询 virsh 状态、不回连 SSH；
+- 缺 `qemu-system-<arch>` 或 `qemu-img` 时以退出码 77 跳过，产物目录必须位于
+  源码区之外。
 
 ### 9.3 无人值守安装的串口判定契约
 
@@ -1277,7 +1129,7 @@ echo "AirymaxOS install complete"
 
 #### 9.3.2 完成标记必须显式写 `/dev/console`
 
-`mark()` 同时写 stdout（保留在 `--log` 文件里供事后取证）与 `/dev/console`（进入串口）。内核按 `console=` 的注册顺序把 `/dev/console` 路由到最后一个可用的控制台：本项目的启动参数为 `console=ttyS0,115200 console=ttyAMA0,115200`，故 x86_64 落到 `ttyS0`，aarch64 落到 `ttyAMA0`。为覆盖重定向异常的场景，再以 `ttyS0`、`ttyAMA0` 作为显式兜底，任一设备可写即停止：
+`mark()` 同时写 stdout（保留在 `--log` 文件里供事后取证）与 `/dev/console`（进入串口）。安装器内核参数为 `console=<串口>,115200 console=tty0`（x86_64 的串口为 `ttyS0`，aarch64 为 `ttyAMA0`）；内核按 `console=` 的注册顺序把 `/dev/console` 路由到最后一个可用的控制台，故再以 `ttyS0`、`ttyAMA0` 作为显式兜底直接写串口设备，任一设备可写即停止：
 
 ```bash
 mark()
@@ -1418,6 +1270,11 @@ readonly INST_ERR="${INST_FAIL}|${RPM_FAIL}|${ASK_FAIL}"
 
 ## 10. 错误处理
 
+> **口径（2026-12-10）**：0.0.5 没有自研安装器的 C 代码，也没有 `AIRY_INST_*`
+> 错误码。实际失败判据是 `%post` 的 `airy_fail` 断言加串口 `AIRYMAX-*` 标记
+> （§6.2、§9.3）。§10.1 中 Secure Boot 与 PMEM 两行、§10.2/§10.3 全部为
+> **规划态（0.0.5 未实装）**。
+
 ### 10.1 安装失败处理
 
 | 错误场景 | 处理方式 |
@@ -1427,11 +1284,12 @@ readonly INST_ERR="${INST_FAIL}|${RPM_FAIL}|${ASK_FAIL}"
 | Secure Boot 校验失败 | 提示用户禁用 Secure Boot 或注册密钥 |
 | 包签名验证失败 | 中止安装，提示仓库损坏 |
 | GRUB 安装失败 | 回滚分区变更，提示用户手动安装 |
-| PMEM 配置失败 | 跳过 PMEM 挂载，继续安装（降级模式） |
+| PMEM 配置失败（**规划态**） | 目标为跳过 PMEM 挂载并继续（降级模式） |
 
-### 10.2 错误码定义
+### 10.2 错误码定义（**规划态（0.0.5 未实装）**）
 
-安装器子系统错误码遵循 ErrorCodeSystem，定义于 [SC] 共享契约层：
+以下错误码是目标契约，0.0.5 的安装器（Anaconda）不引用它们；installer 子系统
+错误码遵循 ErrorCodeSystem，定义于 [SC] 共享契约层：
 
 ```c
 #define AIRY_INST_EDISK      (-940)  /* 磁盘错误 */
@@ -1446,9 +1304,11 @@ readonly INST_ERR="${INST_FAIL}|${RPM_FAIL}|${ASK_FAIL}"
 #define AIRY_INST_EKICKSTART (-949) /* kickstart 解析错误 */
 ```
 
-### 10.3 集中错误处理
+### 10.3 集中错误处理（**规划态（0.0.5 未实装）**）
 
-安装器代码采用 `goto out_free_xxx` 集中错误处理（OS-KER-003/004）：
+目标形态的自研安装器代码采用 `goto out_free_xxx` 集中错误处理
+（OS-KER-003/004）。0.0.5 没有这份 C 代码，失败即由 `set -eu` 加 `trap`
+把节区失败转成串口标记：
 
 ```c
 int airy_installer_run(struct install_config *cfg)
@@ -1509,10 +1369,10 @@ out_free_ctx:
 
 | 原则 | 在安装器设计中的体现 |
 |------|---------------------|
-| **S-4 涌现性管理** | 三种安装模式 + 五种部署场景管理用户场景涌现性 |
+| **S-4 涌现性管理** | 两个剖面覆盖基线/工作站（三模式与五种场景为规划态） |
 | **C-2 增量演化** | kickstart 模板按版本演进 |
-| **E-1 安全内生** | Secure Boot + GPG 签名 + TPM 度量默认启用 |
-| **E-3 资源确定性** | PMEM/CXL/大页在安装期即配置完成 |
+| **E-1 安全内生** | 0.0.5 沿用底座 shim 签名链并做 ESP 品牌化；自签、GPG 与 TPM 度量属**规划态** |
+| **E-3 资源确定性** | 0.0.5 保证 `/data` 独立与 `persist` 判据；PMEM/CXL/大页属**规划态** |
 | **E-6 错误可追溯** | 安装日志全程记录 + 分级错误码 |
 | **E-7 文档即代码** | kickstart 配置即安装契约文档 |
 | **E-8 可测试性** | 自动化无人值守安装 + 测试矩阵 |
@@ -1525,12 +1385,12 @@ out_free_ctx:
 
 | 组件 | agent-linux（[IND]） | agentrt（[IND]） |
 |------|--------------------------|------------------|
-| 安装器 | Anaconda + kickstart | 无（用户态运行时） |
-| 引导加载器 | GRUB2 / systemd-boot | 无 |
-| cloud-init | 完整支持 | 无 |
-| ISO/QCOW2 | 完整支持 | 无 |
-| Secure Boot | 完整支持 | 无 |
-| TPM 度量 | 完整支持 | 无 |
+| 安装器 | Anaconda + kickstart（实装） | 无（用户态运行时） |
+| 引导加载器 | 底座 shim + GRUB2（实装） | 无 |
+| cloud-init | 无（**规划态**） | 无 |
+| ISO | 实装；QCOW2 属于**规划态** | 无 |
+| Secure Boot | 底座签名链（实装）；自签属**规划态** | 无 |
+| TPM 度量 | 无（**规划态**） | 无 |
 
 agent-linux 的安装器与 agentrt 完全独立（[IND] 完全独立层），各自演进。
 
@@ -1569,6 +1429,7 @@ agent-linux 的安装器与 agentrt 完全独立（[IND] 完全独立层），�
 | 版本 | 安装模式 | 分区 | 引导 | kickstart | 备注 |
 |------|---------|------|------|-----------|------|
 | 0.0.4 | 无人值守 | 系统/数据双分区（§3.6） | GRUB + ESP 品牌化 | 选盘器嵌入 | 285H 实机验收 |
+| 0.0.5 | 无人值守（最小/工作站两剖面） | ext4 系统/数据双分区（§3.6） | 底座 shim + ESP 品牌化 | 选盘器嵌入 + mkksiso 注入 | 文档按源码树复核；三模式/Btrfs/LVM/SB 自签/TPM/PMEM 标为规划态 |
 | 0.1.1 | 设计 | — | — | — | 仅文档 |
 | 1.0.1 | 三模式 | Btrfs/LVM | GRUB + SB + TPM | 完整 | 开发 |
 | 1.1.0 | + Cloud | + RAID | + Measured Boot | + 模板 | 云环境 |
@@ -1576,4 +1437,4 @@ agent-linux 的安装器与 agentrt 完全独立（[IND] 完全独立层），�
 
 ---
 
-> **文档结束** | agent-linux（AirymaxOS）安装器设计 v1.0.4
+> **文档结束** | agent-linux（AirymaxOS）安装器设计 v1.0.5
