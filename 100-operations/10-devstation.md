@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # 开发运维工作站（DevStation）
 
 > **文档定位**：AirymaxOS v1.0.1 运维分册 · 开发运维工作站设计文档，定义 devstation 的功能、界面、集成与安装方式\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[100-operations README](README.md)
 
 ---
@@ -27,7 +27,7 @@ devstation 是 AirymaxOS 专属的开发运维工具，为开发与运维人员�
 devstation 是 agent-linux（AirymaxOS）的开发运维工作站，与 12 daemon 的关系：
 
 - **消费者**：消费 macro_d、logger_d、audit_d 提供的监控与日志数据。
-- **操作者**：通过 airyctl 命令操作 Agent、记忆、配置等。
+- **操作者**：通过 `airy-station` 的 TUI、单次快照与 JSON 输出操作 Agent、记忆、配置等；0.1.x 计划中的 `airyctl devstation` 子树尚未随本版交付。
 - **不参与**：devstation 不参与系统运行时（不承载任何 daemon 角色），可随时启停而不影响 AirymaxOS。
 
 ### 1.3 与其他子系统的关系
@@ -142,6 +142,8 @@ TUI 基于 ncurses 实现，支持终端环境下的全功能操作。
 
 ### 3.2 Web UI 界面
 
+**规划态（v1.1.0 未实装）**：本版 devstation 只有终端 UI，`devstation.web_enabled=true` 会在启动时被显式拒绝并提示属 v1.1.0；下面三小节是 v1.1.0 的 Web 栈设计，不是当前可运行形态。
+
 Web UI 为可选组件，基于内嵌 HTTP 服务器实现。
 
 #### 3.2.1 技术栈
@@ -153,8 +155,10 @@ Web UI 为可选组件，基于内嵌 HTTP 服务器实现。
 
 #### 3.2.2 部署方式
 
+**规划态（v1.1.0 未实装）**：下为规划中的启动方式，本版无对应命令。
+
 ```bash
-# 启动 Web UI
+# 规划态：启动 Web UI（v1.1.0）
 airyctl devstation web --port 8443 --tls-cert /etc/airy/keys/devstation.pem
 
 # 通过浏览器访问
@@ -359,10 +363,10 @@ devstation 封装 ftrace，提供 tracepoint 可视化：
 
 ### 6.4 性能基线对比
 
-devstation 支持保存性能基线，便于对比：
+**规划态（v1.1.0 未实装）**：`airyctl devstation perf baseline` 子树尚未交付，下为规划中的用法。本版可先用 `airy-station snapshot --json` 把完整快照留档，调优后用 `airy-station monitor --json` 取当前指标，两者用 `jq` 比对差异。
 
 ```bash
-# 保存当前性能基线
+# 规划态：保存与对比性能基线（v1.1.0）
 airyctl devstation perf baseline save --name "before-tuning"
 
 # 执行调优后，对比
@@ -703,94 +707,78 @@ Playbook 编辑器用于编辑事件响应 Playbook，详见 [05-incident-respon
 
 ### 15.1 RPM 包安装
 
-devstation 通过 RPM 包安装：
+devstation 不单独发包，随 `airymaxos-system` 包交付：入口脚本、`devstation` Python 包与出厂配置在同一次安装事务里落地。
 
 ```bash
 # 安装
-sudo dnf install agentrt-devstation
+sudo dnf install airymaxos-system
 
 # 升级
-sudo dnf upgrade agentrt-devstation
+sudo dnf upgrade airymaxos-system
 
 # 卸载
-sudo dnf remove agentrt-devstation
+sudo dnf remove airymaxos-system
 ```
 
-RPM 包内容：
+包内与工作站相关的交付物：
 
 ```
-/usr/bin/airyctl                 # 命令行工具
-/usr/bin/devstation              # TUI 入口
-/usr/lib/airy/devstation/        # 资源文件
-/etc/airy/devstation.conf        # 默认配置
-/usr/share/man/man1/devstation.1 # man 手册
+/usr/bin/airy-station                        # TUI 与单次快照入口
+/usr/lib/python3*/site-packages/devstation/  # 采集、渲染、权限与审计实现
+/etc/agentrt/devstation.conf                 # 出厂配置（%config(noreplace)，0640 root:airy）
 ```
+
+devstation 是交互式工具，不设 systemd 单元、不开机自启；运行期不承载守护角色（§1.2），随时启停不影响 AirymaxOS。
 
 ### 15.2 编译安装
 
-支持从源码编译：
+工作站以 Python 实现，源码树内可直接运行，不需要编译：
 
 ```bash
-git clone https://github.com/spharx/agent-linux
-cd agent-linux/tools/devstation
-make
-sudo make install
+git clone https://github.com/OpenAirymax/agent-linux.git
+cd agent-linux/system
+./bin/airy-station --once          # 源码树内直接运行，不依赖安装
 ```
 
-依赖：ncurses、libmicrohttpd、openssl、liburing。
+需要装进系统路径时走 system 子仓的 CMake 安装目标：`ops/devstation` 装进 site-packages，`bin/airy-station` 装进 `/usr/bin`。日常交付以 §15.1 的 RPM 为准。
+
+依赖：Python 3 与标准库 `curses`；无 ncurses、libmicrohttpd、openssl、liburing 等外部链接依赖。
 
 ### 15.3 配置
 
-devstation 配置文件 `/etc/airy/devstation.conf`：
+配置文件为 `/etc/agentrt/devstation.conf`，格式是 `key = value` 行式，键与内建默认值一一对应（取值必须与 `ops/devstation/config.py` 的 `DEFAULTS` 一致）；`--conf` 或环境变量 `AIRY_STATION_CONF` 可指向别的文件：
 
 ```ini
-[connection]
-# 默认连接的本地节点
-node = localhost
-# RPC 端口
-rpc_port = 7463
-# mTLS 证书
-mtls_cert = /etc/airy/keys/devstation.pem
-mtls_key = /etc/airy/keys/devstation.key
-mtls_ca = /etc/airy/keys/ca.pem
-
-[tui]
-# 默认刷新间隔（秒）
-refresh_interval = 1
-# 配色方案（dark/light）
-color_scheme = dark
-# 默认面板
-default_panel = monitor
-
-[web]
-# Web UI 是否启用
-enabled = false
-# 监听端口
-port = 8443
-# TLS 证书
-tls_cert = /etc/airy/keys/devstation.pem
-tls_key = /etc/airy/keys/devstation.key
-
-[permissions]
-# 允许的操作（view/operate/admin）
-level = view
+devstation.refresh_interval_s = 2
+devstation.color_scheme = dark
+devstation.default_panel = monitor
+devstation.web_enabled = false
+devstation.web_port = 8610
+devstation.permission_level = view
+devstation.log_buffer_lines = 500
+devstation.alert_buffer_size = 100
 ```
+
+文件不存在时全部取内建默认值；未知的 `devstation.*` 键、越界值或无法解析的值一律拒绝（退出码 3），避免拼写错误被静默吃掉。
 
 ### 15.4 启动
 
 ```bash
-# 启动 TUI
-devstation
+# 交互式 TUI（标准输入输出均为终端时进入 curses）
+airy-station
 
-# 连接到远程节点
-devstation --node node-2 --rpc-port 7463
+# 单帧渲染后退出（脚本与门禁使用）
+airy-station --once
+airy-station monitor --json
 
-# 启动 Web UI
-devstation --web --port 8443
+# 完整快照
+airy-station snapshot --json
 
-# 查看版本
-devstation --version
+# 受控 Agent 操作（需 operate 及以上级别，--yes 为二次确认）
+airy-station agents --action restart --id <agent-id> --yes
 ```
+
+`--node`、`--rpc-port`、`--web`、`--port` 属 v1.1.0，本版显式拒绝而不是假装连接。退出码固定为：0 成功、2 参数错误、3 状态或配置非法、4 权限不足。
 
 ---
 
@@ -852,13 +840,13 @@ devstation 关键配置参数：
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `devstation.refresh_interval_s` | 1 | TUI 刷新间隔（秒） |
+| `devstation.refresh_interval_s` | 2 | TUI 刷新间隔（秒） |
 | `devstation.color_scheme` | dark | 配色方案 |
 | `devstation.default_panel` | monitor | 默认面板 |
 | `devstation.web_enabled` | false | Web UI 启用 |
-| `devstation.web_port` | 8443 | Web UI 端口 |
+| `devstation.web_port` | 8610 | Web UI 端口（v1.1.0 起生效，本版拒绝启用） |
 | `devstation.permission_level` | view | 默认权限级别 |
-| `devstation.log_buffer_lines` | 1000 | 日志缓冲行数 |
+| `devstation.log_buffer_lines` | 500 | 日志缓冲行数 |
 | `devstation.alert_buffer_size` | 100 | 告警缓冲大小 |
 
 ---
