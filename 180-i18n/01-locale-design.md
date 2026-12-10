@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）Locale 设计详细规范
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）多语言支持架构与 locale 机制详细设计\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0
@@ -123,10 +123,10 @@ static const struct airy_locale_desc airy_locales[] = {
 
 ### 2.3 LC_* 分类与应用
 
-agent-linux 完整支持 glibc 的 LC_* 分类，每个 daemon 可独立配置：
+系统级 locale 配置只落在 `/etc/locale.conf`（systemd 标准位置），不设 `/etc/agentrt/locale.conf`：同一份取值放两处，就多一个「用户改了没生效」的来源。
 
 ```bash
-# /etc/agentrt/locale.conf —— 系统级 locale 配置
+# /etc/locale.conf —— 系统级 locale 配置
 LANG=zh_CN.UTF-8
 LC_CTYPE=zh_CN.UTF-8
 LC_NUMERIC=en_US.UTF-8
@@ -140,13 +140,25 @@ LC_ADDRESS=zh_CN.UTF-8
 LC_TELEPHONE=zh_CN.UTF-8
 LC_MEASUREMENT=en_US.UTF-8
 LC_IDENTIFICATION=zh_CN.UTF-8
-
-# 生成 locale
-locale-gen zh_CN.UTF-8 en_US.UTF-8 ja_JP.UTF-8 ko_KR.UTF-8
-
-# 验证 locale
-locale -a | grep -E "zh_CN|en_US|ja_JP|ko_KR"
 ```
+
+列出、生成与校验共用一个入口 `airylocale`（`system/services/airylocale`），矩阵的唯一数据源是 `matrix.tsv`，三条路径都从它读：
+
+```bash
+# 按矩阵生成缺失项（对每项调 localedef -i <语言_区域> -f UTF-8）
+airylocale gen --all
+
+# 列出矩阵与已生成状态
+airylocale list
+
+# 校验配置项与矩阵一致；装机段以它作为 locale 落地判据
+airylocale check --require-generated
+
+# 打印 /etc/locale.conf 当前取值
+airylocale show
+```
+
+`gen` 输出 `AIRYMAX-LOCALE-GEN ok= skip= fail=`，`check` 输出 `AIRYMAX-LOCALE-CHECK ok locales= p0=`。daemon 单元不覆盖 locale，从 systemd 管理器继承 `/etc/locale.conf`；唯一强制 ASCII 的是发行版 fsck 单元的 drop-in（见 §4.1），由 `system/tools/units_lint.py` 守门。
 
 ---
 
@@ -329,30 +341,24 @@ int main(void)
 
 ### 4.1 daemon 级 locale 配置
 
-每个 daemon 通过 systemd unit 配置独立的 locale 环境：
+12 个 daemon 的单元不声明 `Environment=LANG=...`：它们从 systemd 管理器继承 `/etc/locale.conf` 导出的 `LANG` 与 `LC_*`。单元各自再钉一份 locale，就会多出「改了 `/etc/locale.conf` 却不生效」的第二处来源。
+
+唯一的例外是发行版 fsck 单元的 drop-in：
 
 ```ini
-# /etc/systemd/system/cogn_d.service —— cogn_d daemon 的 locale 配置
-[Unit]
-Description=agent-linux LLM Inference Daemon (cogn_d)
-After=network.target
-
+# /usr/lib/systemd/system/systemd-fsck@.service.d/50-console-ascii.conf
 [Service]
-Type=simple
-ExecStart=/usr/lib/airymaxos/services/cogn_d
-Environment=LANG=zh_CN.UTF-8
-Environment=LC_MESSAGES=zh_CN.UTF-8
-Environment=LC_CTYPE=zh_CN.UTF-8
-Environment=AIRY_LOCALE_ID=1
-Environment=AIRY_LOG_LOCALE=zh_CN.UTF-8
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
+StandardOutput=journal+console
+Environment=LANG=C LC_ALL=C
 ```
 
+e2fsck 卡住时屏幕上必须有线索，所以结论要同时落本地屏；VT 字体没有 CJK 字形，中文结论落屏只剩方块（285H 冷启动实测），所以措辞钉死 ASCII。两个键缺一不可，`system/tools/units_lint.py` 的 `FSCK_PAIRS` 强制它们同时存在；其他单元想转发到本地屏，必须在 `CONSOLE_EXEMPT` 登记并写明理由。
+
+错误文本的翻译入口是 `services/common/error_msg.c` 的 `dgettext("airymaxos")`；未安装消息目录时它原样返回 msgid，即英文回退。
+
 ### 4.2 locale 切换伪代码（运行时动态切换）
+
+**规划态（0.0.5 未实装）**：`airy_locale_switch()` 仅存在于本节设计稿，源码树暂无对应实现，运行中的 daemon 不切换进程 locale。
 
 ```c
 /* services/common/airy_locale.c */
@@ -452,6 +458,8 @@ enum airy_locale_id airy_locale_from_accept_language(const char *accept)
 
 ### 4.3 .po / .mo 翻译文件组织
 
+**规划态（0.0.5 未实装）**：`/usr/share/locale/` 下暂无 AirymaxOS 消息目录，`dgettext("airymaxos")` 全部走 msgid 英文回退。下为翻译文件组织设计。
+
 ```
 /usr/share/locale/
 ├── zh_CN/LC_MESSAGES/
@@ -497,6 +505,8 @@ msgstr "Cupolas 安全穹顶拒绝访问"
 ## 5. 多区域记忆卷载 locale 隔离
 
 ### 5.1 MemoryRovol 区域配置
+
+**规划态（0.0.5 未实装）**：`memory/memoryrovol` 当前只有 `mr_l1.c` 与 Kbuild，尚无区域配置文件，`agentrt-mem.service` 也不读 `regions.yaml`。下为区域隔离设计。
 
 MemoryRovol L1-L4 按 locale 独立组织，避免跨语言知识污染：
 
