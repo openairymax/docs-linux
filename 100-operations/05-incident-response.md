@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # 事件响应（Incident Response）
 
 > **文档定位**：AirymaxOS v1.0.1 运维分册 · 事件响应设计文档，定义事件分类、响应流程、自动化策略与复盘机制\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-11-24\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[100-operations README](README.md)
 
 ---
@@ -787,7 +787,7 @@ Agent 迁移与跨节点故障转移由 150-cloudnative 模块支持，详见 [.
 |------|------|
 | 台账包 | `system/ops/incident/`（model / store / feed / runbook / cli） |
 | 命令行入口 | `system/bin/airy-incident` |
-| 内置运行手册 | `system/ops/incident/runbooks/`，安装到 `/usr/share/airymax/incident/runbooks/` |
+| 内置运行手册 | `system/ops/incident/runbooks/`（4 篇 `.md`），随 `incident` 包归档进入 `%{python3_sitelib}/incident/runbooks`；`/usr/share/airymax/incident/runbooks/` 仅是 CMake 安装目标与运行时回退查找点，RPM 未安装到该路径 |
 | 台账根 | `/var/lib/agentrt/incidents/` |
 | 复盘报告 | 台账根下 `postmortem/PM-YYYYMMDD-NNN.md` |
 | 归档分片 | 台账根下 `archive/<YYYYMM>.jsonl` |
