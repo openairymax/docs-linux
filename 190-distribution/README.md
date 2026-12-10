@@ -2,21 +2,21 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 发行版管理设计
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）发行版管理工程体系主索引——RPM 打包、SBOM 生成、可重现构建、镜像构建、安装程序与发布流程\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.3\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[AirymaxOS 总览](../README.md)
 
 ---
 
 ## 1. 模块概述
 
-`190-distribution/` 是 AirymaxOS 文档体系中**操作系统作为产品发布的工程保障**。它继承 Linux 发行版 30+ 年沉淀的发行版管理哲学（版本号 + RPM 包 + ISO 镜像 + 仓库管理 + 签名验证），并在其上扩展智能体操作系统专属的 Agent 应用商店、记忆卷载分发、12 daemon RPM 包、多架构镜像、可重现构建、SBOM 生成等。
+`190-distribution/` 是 AirymaxOS 文档体系中**操作系统作为产品发布的工程保障**。它继承 Linux 发行版 30+ 年沉淀的发行版管理哲学（版本号 + RPM 包 + ISO 镜像 + 仓库管理 + 签名验证），并在其上扩展智能体操作系统专属的 Agent 应用商店、记忆卷载分发、12 daemon 单元与服务编排包、多架构镜像、可重现构建、SBOM 生成等。
 
 发行版管理不是「打包」的代名词，而是「版本化、可追溯、可验证」的工程体系。AirymaxOS 发行版管理的核心理念是：**每个版本必须可追溯，每个包必须可验证，每个镜像必须可重现构建**。这要求从源码到发布的全链路工程化，而非手工打包。
 
 本模块承担七项核心职责：
 
-1. **RPM 打包**：RPM 打包规范 + spec 模板 + GPG 签名 + 12 daemon RPM 包。
+1. **RPM 打包**：RPM 打包规范 + spec 模板 + GPG 签名 + `airymaxos-system` 编排包（12 daemon 单元）。
 2. **dnf 仓库设计**：dnf 仓库分层（stable/testing/nightly）+ metadata 生成。
 3. **安装程序**：三模式安装 + Btrfs 子卷 + LVM + Secure Boot + TPM + kickstart。
 4. **更新机制**：内核热更新 + 原子更新 + Btrfs 快照回滚。
@@ -62,7 +62,7 @@ agent-linux v1.0 在内核调度、IPC 传输、安全钩子、内存分配与�
 
 | 文档 | 核心问题 | 主要产物 |
 |------|---------|---------|
-| README.md | 发行版管理全貌？ | 6 层分层 + 12 daemon RPM 包 + 技术选型声明 |
+| README.md | 发行版管理全貌？ | 6 层分层 + 12 daemon 单元编排 + 技术选型声明 |
 | 01-rpm-packaging.md | 包怎么打？ | RPM spec 模板 + GPG 签名 + 12 daemon 包清单 |
 | 02-dnf-repo-design.md | 仓库怎么管？ | dnf 仓库分层 + metadata 生成 + 签名 |
 | 03-installer-design.md | 系统怎么装？ | 三模式安装 + Btrfs + Secure Boot + kickstart |
@@ -82,65 +82,68 @@ agent-linux v1.0 在内核调度、IPC 传输、安全钩子、内存分配与�
 | **L5** | **Agent 应用商店** | **AirymaxOS 专属** | **Agent 应用分发** |
 | **L6** | **记忆卷载分发** | **AirymaxOS 专属** | **记忆卷载包** |
 
-### 3.3 12 daemon RPM 包
+### 3.3 12 daemon 单元与 airymaxos-system 编排包
 
-AirymaxOS 发行版将 12 个核心 daemon 打包为独立 RPM 包，对应 8 子仓中的 services 子仓与 A-ULS/A-ULP/A-UCS 模块：
+AirymaxOS 不按 daemon 拆成 12 个 RPM：12 个 daemon 单元与 `agentrt.target`、首启与自检单元同由 `airymaxos-system` 一个包交付。拆包会让单元的 `ExecStart` 与二进制分属两次安装事务，先到的那一半就是开机 203/EXEC——0.0.5 收尾期 `session-choice` 单元先于二进制进镜像，正是这一形态。
 
-| # | RPM 包名 | 对应模块 | 职责 |
-|---|---------|---------|------|
-| 1 | `agentrt-macro-superv` | A-ULS | Macro-Supervisor 用户态温情裁决守护进程 |
-| 2 | `agentrt-logger` | A-ULP | Logger Daemon 异步日志格式化与落盘 |
-| 3 | `agentrt-config` | A-UCS | 统一配置管理体系 + sysctl/JSON 热重载 |
-| 4 | `agentrt-gateway` | A-IPC | Agent 网关 + K8s Ingress Controller |
-| 5 | `agentrt-sched` | A-ULS/sched_tac | 调度策略注入（SCHED_DEADLINE/SCHED_FIFO/EEVDF） |
-| 6 | `agentrt-vfs` | services | 用户态 VFS 服务 |
-| 7 | `agentrt-net` | services | 网络服务（CNI 集成） |
-| 8 | `agentrt-mem` | memory | 记忆卷载服务（MemoryRovol + CXL） |
-| 9 | `agentrt-cogn` | cognition | 认知循环服务（CoreLoopThree kthread） |
-| 10 | `agentrt-sec` | security | 纯 C LSM 安全模块 + Capability 系统 |
-| 11 | `agentrt-audit` | A-UEF/A-ULP | 审计服务（错误码 + 日志观测） |
-| 12 | `agentrt-dev` | system | 开发者工具（DevStation + agentctl） |
+| # | 单元 | 二进制 | 对应模块 | 0.0.5 交付 |
+|---|------|--------|---------|-----------|
+| 1 | `agentrt-macro-superv.service` | `macro_d` | A-ULS | 随包 |
+| 2 | `agentrt-logger.service` | `logger_d` | A-ULP | 随包 |
+| 3 | `agentrt-config.service` | `config_d` | A-UCS | 随包 |
+| 4 | `agentrt-gateway.service` | `gateway_d` | A-IPC | 单元随包，二进制随 0.1.x |
+| 5 | `agentrt-sched.service` | `sched_d` | A-ULS/sched_tac | 单元随包，二进制随 0.1.x |
+| 6 | `agentrt-vfs.service` | `vfs_d` | services | 单元随包，二进制随 0.1.x |
+| 7 | `agentrt-net.service` | `net_d` | services | 单元随包，二进制随 0.1.x |
+| 8 | `agentrt-mem.service` | `mem_d` | memory | 单元随包，二进制随 0.1.x |
+| 9 | `agentrt-cogn.service` | `cogn_d` | cognition | 单元随包，二进制随 0.1.x |
+| 10 | `agentrt-sec.service` | `sec_d` | security | 单元随包，二进制随 0.1.x |
+| 11 | `agentrt-audit.service` | `audit_d` | A-UEF/A-ULP | 单元随包，二进制随 0.1.x |
+| 12 | `agentrt-dev.service` | `dev_d` | system | 单元随包，二进制随 0.1.x |
+
+二进制未随包时单元不进入开机启用清单（`/usr/lib/airymaxos/boot-set`），首启按 `airyctl` 载荷判据报 `target=absent` 并跳过整栈拉起，不把「这一层还没装」写成一屏 failed。
 
 ### 3.4 多架构镜像
 
-| 架构 | 状态 | 优先级 |
-|------|------|--------|
-| x86_64 | 主架构 | P0 |
-| aarch64 | 主架构 | P0 |
-| riscv64 | 次架构 | P1 |
-| ppc64le | 实验架构 | P2 |
+| 架构 | 本版交付 | 优先级 |
+|------|---------|--------|
+| x86_64 | 用户态 + 镜像 + 装机验收 | P0 |
+| aarch64 | 用户态 + 镜像 + 装机验收 | P0 |
+| riscv64 | 内核包构建；用户态移出本版 | P1 |
+| loongarch64 | 内核包构建；无装机验收腿 | P1 |
 
 ---
 
 ## 4. Airymax Unify Design 映射
 
-Airymax Unify Design 五模块（A-UEF/A-ULP/A-UCS/A-ULS/A-IPC）在发行版管理中的关系如下。发行版管理是 A-UCS airy_defconfig 打包与 A-ULS 12 daemon systemd 服务打包的主要落地维度。
+Airymax Unify Design 五模块（A-UEF/A-ULP/A-UCS/A-ULS/A-IPC）在发行版管理中的关系如下。发行版管理是 A-UCS 运行时配置打包与 A-ULS 12 daemon 单元编排的主要落地维度。
 
-| Unify 模块 | 全称 | 在本目录的体现 | 对应 RPM 包 |
-|-----------|------|--------------|------------|
-| **A-UCS** | Unified Configuration Subsystem | **核心**：`airy_defconfig` 打包、配置文件 RPM、sysctl/JSON 配置热重载打包 | `agentrt-config` |
-| **A-ULS** | Unified Lifecycle Supervision Framework | **核心**：12 daemon systemd 服务打包、Macro-Supervisor 服务单元、8 态生命周期监管服务化 | `agentrt-macro-superv` / `agentrt-sched` / `agentrt-sec` |
-| **A-ULP** | Unified Logging and Printk Subsystem | Logger Daemon systemd 服务打包、128B 日志格式配置打包 | `agentrt-logger` / `agentrt-audit` |
-| **A-IPC** | Unified Airymax IPC Fabric | Agent 网关服务打包、IPC Ring Buffer 配置打包 | `agentrt-gateway` |
-| **A-UEF** | Unified Error and Fault Framework | 错误码 [SC] 头文件打包（`error.h`）、审计服务打包 | `agentrt-audit` |
+| Unify 模块 | 全称 | 在本目录的体现 | 对应单元与落点 |
+|-----------|------|--------------|---------------|
+| **A-UCS** | Unified Configuration Subsystem | 运行时配置落盘、sysctl/JSON 热重载 | `agentrt-config.service` + `/etc/agentrt/agentrt.conf` |
+| **A-ULS** | Unified Lifecycle Supervision Framework | 12 daemon 单元编排、Macro-Supervisor 服务单元、8 态生命周期监管服务化 | `agentrt-macro-superv.service` / `agentrt-sched.service` / `agentrt-sec.service` |
+| **A-ULP** | Unified Logging and Printk Subsystem | Logger Daemon 单元、128B 日志格式配置 | `agentrt-logger.service` + `/etc/agentrt/logger.conf` |
+| **A-IPC** | Unified Airymax IPC Fabric | Agent 网关单元、IPC Ring Buffer 配置 | `agentrt-gateway.service` |
+| **A-UEF** | Unified Error and Fault Framework | 错误码 [SC] 头文件打包（`error.h`）、审计单元 | `agentrt-audit.service` |
 
-### 4.1 A-UCS airy_defconfig 打包
+### 4.1 A-UCS 运行时配置打包
 
-A-UCS 的 `airy_defconfig` 通过 RPM 包分发，配置文件遵循 [SC] 共享契约（二进制布局相关配置项）与 [SS] 语义同源配置（sysctl/JSON 语义映射）：
+A-UCS 的运行时配置不是 `airy_defconfig`（那是内核构建配置，随内核源码树管理），而是 `/etc/agentrt/` 下的三份文件。它们由 `airymaxos-system` 以 0640 落盘，没有独立的配置包：
 
 ```bash
-# 安装配置包
-dnf install agentrt-config
+# 配置文件随 airymaxos-system 安装
+rpm -ql airymaxos-system | grep '^/etc/agentrt/'
 
-# airy_defconfig 打包内容
-/etc/agentrt/airy_defconfig      # [SC] 共享配置（二进制布局）
-/etc/agentrt/airy_sysctl.conf    # [SS] sysctl 语义同源配置（YAML/TOML 格式，JSON 仅用于 IPC payload）
-/etc/agentrt/airy_config.yaml    # [SS] YAML 语义同源配置
+/etc/agentrt/agentrt.conf          # 全局共享参数（[SC] 布局项与 [SS] 语义项同处一份）
+/etc/agentrt/logger.conf           # Logger Daemon 配置
+/etc/agentrt/macro-superv.conf     # Macro-Supervisor 配置
 ```
 
-### 4.2 A-ULS 12 daemon systemd 服务打包
+`config_d` 以 `--root /etc/agentrt` 读取全局配置，文件缺失时拒绝启动；覆盖顺序为 `agentrt.conf` → `<daemon>.conf` → `conf.d/NN-*.conf`。
 
-A-ULS 的 12 个 daemon 通过 systemd 服务单元打包为独立 RPM，每个 daemon 对应一个 `.service` 文件：
+### 4.2 A-ULS 12 daemon 单元编排
+
+12 个 daemon 各对应一个 `.service`，全部由 `airymaxos-system` 安装到 `/usr/lib/systemd/system/`，并由 `agentrt.target` 以 `Requires=` 聚合：
 
 ```bash
 # systemd 服务单元示例
@@ -150,7 +153,9 @@ A-ULS 的 12 个 daemon 通过 systemd 服务单元打包为独立 RPM，每个 
 # ... 共 12 个 daemon 服务单元
 ```
 
-A-ULS 的双 Supervisor 模型在发行版中体现为：内核 Micro-Supervisor（冷酷执法，纯 C LSM 模块随内核 RPM）+ 用户态 Macro-Supervisor（温情裁决，`agentrt-macro-superv` RPM 包）。Macro-Supervisor 单点故障时，内核 watchdog 直接重启。
+哪些单元开机即跑不由 preset 决定：`90-airymax.preset` 把自有单元逐个 disable，启用位由 `/usr/lib/airymaxos/boot-set` 一份清单表达，装机与升级读同一路径。二进制尚未随包的单元（0.1.x 的九个 daemon）不进入该清单。
+
+A-ULS 的双 Supervisor 模型在发行版中体现为：内核 Micro-Supervisor（冷酷执法，纯 C LSM 模块随内核 RPM）+ 用户态 Macro-Supervisor（温情裁决，`agentrt-macro-superv.service` 单元，二进制 `macro_d`）。Macro-Supervisor 单点故障时，内核 watchdog 直接重启。
 
 ### 4.3 12 daemon 与sched_tac 调度
 
@@ -204,7 +209,8 @@ A-ULS 的双 Supervisor 模型在发行版中体现为：内核 Micro-Supervisor
 | v1.0 | 2026-07-17 | 升级为 v1.0：新增sched_tac 技术选型声明（不使用 sched_ext）；IORING_OP_URING_CMD（不使用 page flipping）；纯 C LSM（不使用 BPF LSM）；alloc_pages + mmap（不使用 DMA 一致性内存）；IRON-9 v3 四层模型（新增 [DSL] 降级生存层）；新增 12 daemon RPM 包清单（agentrt-macro-superv / agentrt-logger / agentrt-config / agentrt-gateway / agentrt-sched / agentrt-vfs / agentrt-net / agentrt-mem / agentrt-cogn / agentrt-sec / agentrt-audit / agentrt-dev）；补全 06-sbom-generation.md 文档索引；新增 Airymax Unify Design 五模块映射（A-UCS airy_defconfig 打包 / A-ULS 12 daemon systemd 服务打包） |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 | v1.0.2 | 2026-11-23 | 新增《会话入口与模式切换》，覆盖引导期选择、运行期切换、注销回退与状态面契约 |
+| v1.0.3 | 2026-12-10 | 按源码实测校正交付形态：12 daemon 由 `airymaxos-system` 单包交付（非 12 个独立 RPM）；删除不存在的 `agentrt-config` 包与 `/etc/agentrt/airy_defconfig`，改为 `/etc/agentrt/{agentrt,logger,macro-superv}.conf`；架构表改为 x86_64/aarch64 用户态与 riscv64/loongarch64 内核包 |
 
 ---
 
-> **文档结束** | 发行版管理模块 v1.0.2 | 共 8 文档 | 维护者：开源极境工程与规范委员会 | 每个版本必须可追溯，每个包必须可验证
+> **文档结束** | 发行版管理模块 v1.0.3 | 共 8 文档 | 维护者：开源极境工程与规范委员会 | 每个版本必须可追溯，每个包必须可验证
