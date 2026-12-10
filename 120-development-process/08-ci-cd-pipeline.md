@@ -2,11 +2,11 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）CI 强制点与合并门禁
 > **文档定位**：120-development-process 模块第 8 卷。把 [01 卷补丁生命周期](01-patch-lifecycle.md) 中的「必须通过 CI」翻译成可执行的阻断规则——哪个阶段、必须过哪些门禁、失败如何处置。\
-> **文档版本**：v1.1.1\
-> **最后更新**：2026-11-04\
+> **文档版本**：v1.1.2\
+> **最后更新**：2026-12-10\
 > **上级文档**：[120-development-process README](README.md)\
 > **同源映射**：Linux 6.6 内核 CI（kernelci.org + Intel 0-Day）\
-> **核心约束**：workflow 是薄壳；判定落在 `ci/gates/`；8 个 workflow 协同，不存在独立的 `[SC]` 契约工作流
+> **核心约束**：workflow 是薄壳；判定落在 `ci/gates/`；22 个 workflow 协同（清单见 `.github/workflows/README.md`），不存在独立的 `[SC]` 契约工作流
 
 ---
 
@@ -209,7 +209,7 @@ CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-m
 
 ### 9.3 内联预算棘轮
 
-[`ci/baseline/workflow-budgets.txt`](../../../agent-linux/ci/baseline/workflow-budgets.txt) 为每个 workflow 记录「允许的内联 `run` 块数」与「允许的 job 数」，只许减不许加。当前 8 个文件中 6 个已归零，`nightly.yml`（6 段）与 `release.yml`（10 段）是迁移中的欠账。内联预算为 0 的文件还会被检查禁用模式（`docker load`、`sha256sum -c`、`rm -rf /usr/share/dotnet`、`apt-get install qemu`、TAP 解析），防止逻辑被抄回 YAML。
+[`ci/baseline/workflow-budgets.txt`](../../../agent-linux/ci/baseline/workflow-budgets.txt) 为每个 workflow 记录「允许的内联 `run` 块数」与「允许的 job 数」，只许减不许加。该文件与 `.github/workflows/` 下的 22 个 `.yml` 逐项对齐，当前 22 个文件的内联预算全部归零：`nightly.yml` 与 `release.yml` 的历史欠账（6 段 / 10 段）已迁到 `ci/gates/` 与 nightly helper，日常只需守住不回涨。内联预算为 0 的文件还会被检查禁用模式（`docker load`、`sha256sum -c`、`rm -rf /usr/share/dotnet`、`apt-get install qemu`、TAP 解析），防止逻辑被抄回 YAML。
 
 ### 9.4 超时约束
 
@@ -291,3 +291,4 @@ IRON-9 v3 四层模型对 CI 的唯一硬要求是 `[SC]` 共享契约层不被�
 | v1.0.1 | 2026-07-21 | 补充 nightly / release 的 job 细节 |
 | v1.1.0 | 2026-10-29 | 重写为流程层文档：workflow 清单与 job 结构交由 `.github/workflows/README.md` 与 70-build-system/03 承载，本文只保留阻断关系、分支保护、失败处置与预算棘轮；删除已退役的 `sc-verify.yml` 契约工作流章节，`[SC]` 校验改为指向 `mgmt-files`（OS-IRON-008）与 `OS-CHK-DOC-04` |
 | v1.1.1 | 2026-11-04 | 新增 §1.4 开发机 Python 环境：`tools/venv-bootstrap.sh` 一条命令在仓库外建环境，`python-verify` 与本地共用 `ci/lib/pyenv.sh`（DEV-01） |
+| v1.1.2 | 2026-12-10 | 按实测校正 workflow 规模：`.github/workflows/` 下 22 个 `.yml` 与 `ci/baseline/workflow-budgets.txt` 22 条登记逐项对齐，头部「8 个 workflow」与 §9.3「8 个文件 6 个归零」改为实测值（全部归零，`nightly.yml` / `release.yml` 欠账已清） |
