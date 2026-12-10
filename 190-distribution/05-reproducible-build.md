@@ -1,1606 +1,393 @@
 Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）可重现构建设计详细规范
-> **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）可重现构建（Reproducible Builds）详细设计，确保从源码到二进制的端到端可验证性\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
-> **上级文档**：[agent-linux 设计文档](README.md)\
-> **同源映射**：agentrt 构建基线（IRON-9 v3 [IND] 完全独立层，构建工具链为 agent-linux 专属）\
-> **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
-> **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
+> **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）可重现构建（Reproducible Builds）的工程设计，说明哪些产物已做确定性处理、由哪道门禁验证、哪些仍只是设计目标\\
+> **文档版本**：v1.0.2\\
+> **最后更新**： 2026-12-10\\
+> **上级文档**：[agent-linux 设计文档](README.md)\\
+> **同源映射**：agentrt 构建基线（IRON-9 v3 [IND] 完全独立层，构建工具链为 agent-linux 专属）\\
+> **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\\
+> **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\\
 > **IRON-9 v3 层次**：[IND] 完全独立层（可重现构建为 agent-linux 发行版专属）
 
 ---
 
-## 1. 设计目标与范围
+## 1. 范围、边界与当前状态
 
-### 1.1 设计目标
+### 1.1 文档定位
 
-agent-linux（AirymaxOS）可重现构建设计旨在确保：**任何人在任何时间、任何地点、使用任何符合规范的构建环境，从同一份源码构建出的二进制产物逐字节完全一致**。这是"可追溯、可验证"发行版哲学的终极体现，也是供应链安全的工程基石。
+本文只写源码树里能指到实现的部分。判定标准：每一处"已实现"必须对应 `ci/`、`distro/` 或 `.github/workflows/` 中的真实文件与命令；找不到实现的，标注为"设计目标（未实现）"或"未验证"，并说明替代做法。
 
-本设计达成以下核心目标：
+当前保证分为四层：字节级确定性（双跑 `cmp`）、输入归一（固定时间/排序/属主/路径但无字节断言）、摘要自证（落盘后重算 SHA-256）、来源证明（in-toto / SLSA 说明字节由哪次运行产出）。
 
-1. **位级可重现（bit-for-bit reproducible）**：同一源码 + 同一构建规范 → 逐字节一致的二进制产物（SHA-256 完全匹配）
-2. **全产物覆盖**：内核 RPM、用户态 RPM、ISO 镜像、QCOW2 镜像、容器镜像、SDK 包 6 类产物全部可重现
-3. **跨架构一致**：x86_64 / aarch64 / riscv64 三架构均通过可重现构建验证
-4. **构建溯源**：每个二进制产物可溯源至精确的 git commit + 构建环境指纹 + 构建时间戳
+### 1.2 产物覆盖与当前状态
 
-### 1.2 适用范围
+| 产物 | 实现入口 | 确定性处理 | 当前验证强度 |
+|------|----------|------------|--------------|
+| SDK 源码包 | `ci/gates/tool-pack.sh` | `tar --sort=name --mtime=@epoch --owner=0 --group=0`，`gzip -n -9` | 字节级：双跑 `cmp` |
+| `airy-flash` 工具 | `ci/gates/tool-pack.sh` | ZIP 全 `ZIP_STORED`、成员排序、时间固定 1980-01-01、权限固定 | 字节级：双跑 `cmp` |
+| defconfig 快照 | `ci/gates/release-config.sh` | `tar` 排序/固定 mtime/属主，`xz -T1 -9` | 字节级：双跑 `cmp` |
+| 源码 tarball | `ci/gates/release-source.sh` | `git archive` + `tar --sort=name --mtime=@epoch`，`xz -6 -T4` | 输入归一 + 结构自证；无双跑 |
+| SPDX SBOM | `ci/gates/release-sbom.sh`、`tools/release-engineering/merge_sbom.py` | `created` 由 epoch 派生，键与关系排序，`sort_keys=True` | 构造保证；不双跑 |
+| Rust SBOM | `ci/gates/rust-sbom.sh`、`ci/lib/rust_sbom.py` | 成员排序、字段白名单、不写本机路径 | 字节级：`verify` 双跑 |
+| ABI 报告 | `ci/gates/release-abi.sh` | 生成时间由 epoch 换算，仓库根前缀剥除 | 构造保证；不双跑 |
+| 内核/用户态 RPM | `distro/scripts/build-kernel.sh`、`build-rpms.sh` | `KBUILD_BUILD_*`、`-ffile-prefix-map`、固定 locale | 输入归一；无双跑字节比对 |
+| ISO | `ci/gates/assemble.sh` → `build-iso.sh` → `iso_post.sh` | 固定 epoch、`TZ=UTC`、`LC_ALL=C.UTF-8` | **未验证**；mkksiso/xorriso 未控制 |
+| OCI 基础镜像 | `ci/gates/release-oci.sh`、`ci/container/Containerfile.agent-base` | `--build-arg SOURCE_DATE_EPOCH`，构建尾统一 `touch -d` | **未验证**；无双跑 |
+| 载荷 OCI 分块 | `ci/gates/payload-publish.sh` | `tar --sort=name --mtime=@0 --owner=0 --group=0` | 同轮回读；无跨轮双跑 |
+| QCOW2 发行镜像 | 无 | 无 | **未实现**；`qemu-img` 仅用于安装测试 |
 
-- Linux 6.6 内核基线构建（kernel）
-- 8 个子仓的用户态构建（kernel/services/security/memory/cognition/cloudnative/system/tests-linux）
-- ISO 镜像构建（mkisofs + xorriso）
-- QCOW2 镜像构建（qemu-img + libguestfs）
-- OCI 容器镜像构建（buildah + podman）
-- SDK 包构建（Python wheel + Rust crate + C header tarball）
+### 1.3 与"全产物可重现"的差距
 
-### 1.3 术语规范
-
-本设计严格遵守 agent-linux 术语规范：agentrt（用户态）称为**微核心**（micro-core），agent-linux（OS 发行版）称为**微内核**（micro-kernel）。可重现构建与 agentrt 构建之间属于 IRON-9 v3 [IND] 完全独立层。
-
-### 1.4 可重现构建场景矩阵
-
-| 场景 | 产物类型 | 可重现难度 | 验证方法 | 适用 |
-|------|----------|-----------|----------|------|
-| 内核 RPM | 二进制 RPM | 高（编译器版本敏感） | SHA-256 + diffoscope | 每次发布 |
-| 用户态 RPM | 二进制 RPM | 中 | SHA-256 + diffoscope | 每次发布 |
-| ISO 镜像 | ISO 9660 | 高（元数据时序敏感） | SHA-256 + isohybrid | 每次发布 |
-| QCOW2 镜像 | QCOW2 磁盘 | 高（文件系统时序） | SHA-256 + qemu-img compare | 每次发布 |
-| 容器镜像 | OCI 镜像 | 中（层摘要可重现） | 摘要对比 + skopeo | 每次构建 |
-| SDK 包 | wheel/crate/tarball | 低 | SHA-256 + twine check | 每次发布 |
+真正具备双跑字节断言的只有 SDK、`airy-flash`、defconfig 快照与 Rust SBOM。RPM、ISO、OCI、SPDX/ABI 报告依靠"输入归一 + 摘要 + 来源证明"，不能宣称第三方可重建出逐字节相同的发行物。这条边界必须写进发布说明。
 
 ---
 
-## 2. 可重现构建原理与挑战
+## 2. 确定性原理与本项目的消解方式
 
-### 2.1 不可重现的根源
+### 2.1 五类不可重现来源
 
-传统构建过程产生不可重现二进制的 5 大根源：
+| 编号 | 根源 | 典型表现 | 本项目对应手段 |
+|------|------|----------|----------------|
+| RB-01 | 时间戳嵌入 | `__DATE__`、归档 mtime、镜像创建时间 | `SOURCE_DATE_EPOCH`；`tar --mtime`；`touch -d`；`KBUILD_BUILD_TIMESTAMP` |
+| RB-02 | 遍历顺序不固定 | 文件系统顺序、JSON 键顺序 | `tar --sort=name`；`LC_ALL=C sort`；`sort_keys=True`；SPDX 排序 |
+| RB-03 | 随机或运行期量 | 临时名、主机名、随机 UUID | 固定 `KBUILD_BUILD_HOST`；未逐项消除 GNU build-id 等链接期量 |
+| RB-04 | 构建路径嵌入 | 调试信息中的绝对路径 | `-ffile-prefix-map`；ABI 路径相对化；Rust SBOM 字段白名单 |
+| RB-05 | 时区与 locale | 时间格式化随环境变化 | `TZ=UTC`、`LANG=C.UTF-8`、`LC_ALL=C.UTF-8` |
 
-| 编号 | 根源 | 影响 | 解决方向 |
-|------|------|------|----------|
-| RB-01 | 时间戳嵌入 | 二进制中嵌入 `__DATE__`/`__TIME__` 宏 | SOURCE_DATE_EPOCH |
-| RB-02 | 文件排序非确定 | 构建系统遍历文件系统顺序不定 | 显式排序 |
-| RB-03 | 随机性 | UUID、临时文件名、内存地址 | 固定种子 + 确定性分配 |
-| RB-04 | 路径嵌入 | 构建目录绝对路径嵌入调试信息 | -ffile-prefix-map |
-| RB-05 | 时区与 locale | 构建环境时区影响时间戳 | 固定 UTC + C locale |
+### 2.2 已落地的消解点
 
-### 2.2 可重现构建核心原理
+- **时间与属主**：发布流水线只有一个 epoch 来源，归档、报告、SBOM、容器文件时间均由其派生；归档统一 `--owner=0 --group=0 --numeric-owner`。
+- **排序**：归档用 `--sort=name`；SBOM 按 SPDXID 与关系三元组排序；Rust SBOM 成员按名字排序。
+- **路径与 locale**：内核 `-ffile-prefix-map`；ABI 报告剥除仓库根；Rust SBOM 只取名字、版本、许可证与锁摘要；`build-rpms.sh` 与 `build-iso.sh` 进入构建前导出 `TZ=UTC LANG=C.UTF-8 LC_ALL=C.UTF-8`。
 
-可重现构建的核心原理是**消除所有非确定性输入**，使构建过程成为纯函数：
+### 2.3 尚未消解或未验证的部分
 
-```
-build(source, spec) → deterministic_binary
-```
-
-即：构建输出仅依赖于源码（source）和构建规范（spec），与构建环境、构建时间、构建者身份无关。
-
-### 2.3 设计哲学
-
-agent-linux 可重现构建遵循三大设计哲学：
-
-1. **零信任供应链（Zero-Trust Supply Chain）**：不信任任何构建中间产物，所有产物必须可从源码独立验证
-2. **确定性优先（Determinism First）**：在性能与确定性冲突时，优先保证确定性（如禁用 `-ffast-math`）
-3. **可验证优于可信任（Verifiable over Trustable）**：不要求信任构建者，只要求产物可被任何人独立验证
+| 项 | 现状 | 说明 |
+|----|------|------|
+| RPM 头部 `BUILDTIME`/`BUILDHOST` | 未显式钳制 | 未设置 `use_source_date_epoch_as_buildtime`、`clamp_mtime_to_source_date_epoch` 等宏 |
+| RPM 负载压缩 | 未单独固定 | 未设置 `%_binary_payload`，压缩器版本由构建机决定 |
+| ISO 卷时间与目录记录 | 未控制 | `mkksiso`/`xorriso` 未固定卷日期或全部文件日期 |
+| OCI image config `created` | 未控制 | `docker build` 不保证从 epoch 写 config |
+| 链接期 build-id | 未固定 | 依赖工具链默认哈希，无显式约束 |
+| 差异分析 | 未接入 | 仓库无 `diffoscope` 调用，失败时人工比较摘要与日志 |
 
 ---
 
-## 3. SOURCE_DATE_EPOCH 规范
+## 3. SOURCE_DATE_EPOCH 单一来源
 
-### 3.1 SOURCE_DATE_EPOCH 定义
+### 3.1 发布流水线取值
 
-`SOURCE_DATE_EPOCH` 是 Reproducible Builds 项目确立的行业标准环境变量，指定构建的"逻辑时间戳"（Unix 纪元秒数），替代所有 `__DATE__`/`__TIME__`/`__TIMESTAMP__` 宏。
+`.github/workflows/release.yml` 在检出后执行 `Compute SOURCE_DATE_EPOCH` 步骤，用 `git log -1 --pretty=%ct` 写入 `steps.epoch.outputs.value`。检出使用全量历史，保证能取到确定性提交时间。`tool-pack`、`release-sbom`、`release-config`、`release-source`、`release-abi`、`release-kernel`、`release-oci` 均显式接收该输出。
 
-### 3.2 SOURCE_DATE_EPOCH 设定规则
+### 3.2 传播矩阵
 
-```bash
-# /etc/agentrt/build/env.sh（agent-linux 构建环境标准）
-# SOURCE_DATE_EPOCH 设定为最后一次 git commit 的时间戳
-export SOURCE_DATE_EPOCH=$(git -C "$SRC_DIR" log -1 --pretty=%ct)
+| 门禁 | 传播方式 | 消费点 |
+|------|----------|--------|
+| `tool-pack` | 环境变量 | SDK tar 的 mtime；`airy-flash` 时间固定 1980，不依赖 epoch |
+| `release-sbom` | 环境变量 | `merge_sbom.py` 的 `creationInfo.created` |
+| `release-config` | 环境变量 | defconfig 快照 tar 的 mtime |
+| `release-source` | 环境变量 | 源码 tarball 的 mtime |
+| `release-abi` | 环境变量 | 报告头生成时间（`date -u -d @epoch`） |
+| `release-kernel` | 环境变量经 `build-rpms.sh` 传给 `rpmbuild` | 内核 `%build` 的 `source_date_epoch` 与 `KBUILD_BUILD_TIMESTAMP` |
+| `release-oci` | `--build-arg SOURCE_DATE_EPOCH` | 容器内 `touch -d` |
+| `rust-sbom` | 不使用 | 产物无时间字段，确定性由排序与字段白名单保证 |
 
-# 强制 UTC 时区
-export TZ=UTC
+### 3.3 缺省值口径差异
 
-# 强制 C locale
-export LC_ALL=C
-export LANG=C
+| 入口 | 缺省值 | 位置 |
+|------|--------|------|
+| `release.yml` | 末次提交时间 | `Compute SOURCE_DATE_EPOCH` |
+| `tool-pack` / `release-config` / `release-source` | `0` | 门禁内 `${SOURCE_DATE_EPOCH:-0}` |
+| `release-abi` | `0` | 参数初始化 |
+| `build-rpms` / 内核 spec / `build-iso` | `1468923400` | 构建驱动与 `%build` 段 |
+| `release-oci` | 末次提交时间 | `git log -1 --pretty=%ct` 回退 |
+| `merge_sbom.py` | 当前 UTC | 未设 epoch 时 |
 
-# 强制统一 umask
-umask 022
-```
+同一提交本地复跑不必然等于发布流水线字节：`0`、`1468923400` 与提交时间会给出不同的 mtime 和报告日期。复核时必须显式传入发布 epoch；本地缺省值只用于同环境下两次运行可比。
 
-### 3.3 SOURCE_DATE_EPOCH 传播
+### 3.4 内核与容器的额外固定
 
-```mermaid
-graph TD
-    A[git commit timestamp] -->|SOURCE_DATE_EPOCH| B[构建环境]
-    B --> C[Compiler GCC/Clang]
-    B --> D[Linker ld]
-    B --> E[Archive ar]
-    B --> F[Package Manager rpmbuild]
-    B --> G[ISO Builder xorriso]
-    B --> H[Image Builder qemu-img]
-    
-    C -->|__DATE__ __TIME__ 替换| I[目标文件 .o]
-    D -->|构建 ID 固定| J[可执行文件]
-    E -->|归档时序固定| K[静态库 .a]
-    F -->|构建时间固定| L[RPM 包]
-    G -->|ISO 元数据固定| M[ISO 镜像]
-    H -->|磁盘元数据固定| N[QCOW2 镜像]
-    
-    I --> O[SHA-256 一致]
-    J --> O
-    K --> O
-    L --> O
-    M --> O
-    N --> O
-```
-
-### 3.4 编译器 SOURCE_DATE_EPOCH 支持
-
-GCC 7+ 和 Clang 8+ 原生支持 `SOURCE_DATE_EPOCH`，自动替换 `__DATE__`/`__TIME__`/`__TIMESTAMP__` 宏：
-
-```c
-/* 验证 SOURCE_DATE_EPOCH 生效的测试代码 */
-/* tests-linux/reproducible/test_source_date_epoch.c */
-#include <stdio.h>
-#include <string.h>
-
-int main(void)
-{
-    /* 当 SOURCE_DATE_EPOCH 设定时，以下宏返回固定值 */
-    printf("Build date: %s\n", __DATE__);       /* 应为固定日期 */
-    printf("Build time: %s\n", __TIME__);       /* 应为固定时间 */
-    printf("Timestamp:  %s\n", __TIMESTAMP__);  /* 应为固定时间戳 */
-    return 0;
-}
-```
+- 内核 `%build` 导出 `KBUILD_BUILD_USER=airymax`、`KBUILD_BUILD_HOST=build`，由 epoch 生成 `KBUILD_BUILD_TIMESTAMP`；`KCFLAGS` 增加 `-ffile-prefix-map=<内核源码目录>=.`，避免构建目录进入调试信息。
+- `Containerfile.agent-base` 在安装与展开 SDK 后对镜像内文件执行 `touch -h -d "@${SOURCE_DATE_EPOCH}"`。
 
 ---
 
-## 4. 编译器确定性标志
+## 4. RPM 路径
 
-### 4.1 GCC/Clang 可重现构建标志
+### 4.1 源码归档
 
-```makefile
-# kernel/Makefile（节选）
-# 可重现构建编译器标志
+内核源码先由 `git archive` 导出，再用 `gzip -n -9` 压缩。用户态源归档由 `build-rpms.sh` 的 `make_bundle()` 生成：
 
-# 强制确定性构建
-KBUILD_CFLAGS += -ffile-prefix-map=$(src)=/usr/src/airymaxos-kernel
-KBUILD_CFLAGS += -fdebug-prefix-map=$(src)=/usr/src/airymaxos-kernel
-KBUILD_CFLAGS += -fmacro-prefix-map=$(src)=/usr/src/airymaxos-kernel
-
-# 禁用不确定的优化（可能导致浮点差异）
-KBUILD_CFLAGS += -fno-fast-math
-KBUILD_CFLAGS += -fno-associative-math
-
-# 禁用不确定的内联（依赖编译器版本）
-KBUILD_CFLAGS += -fno-inline-functions-called-once
-
-# 强制确定性异常处理
-KBUILD_CFLAGS += -fno-asynchronous-unwind-tables
-
-# 调试信息确定性
-KBUILD_CFLAGS += -gdwarf-4
-KBUILD_CFLAGS += -fdebug-types-section
-
-# 链接器确定性标志
-LDFLAGS += -Wl,--build-id=sha1
-LDFLAGS += -Wl,--no-insert-timestamp
 ```
-
-### 4.2 -ffile-prefix-map 详解
-
-`-ffile-prefix-map=old=new` 将调试信息和宏中的构建目录绝对路径替换为固定路径：
-
-```bash
-# 构建命令
-gcc -ffile-prefix-map=/home/builder/airymaxos=/usr/src/airymaxos \
-    -c kernel/sched/core.c -o sched/core.o
-
-# 调试信息中的路径
-# 修改前: /home/builder/airymaxos/kernel/sched/core.c
-# 修改后: /usr/src/airymaxos/kernel/sched/core.c
-```
-
-### 4.3 链接器确定性
-
-```c
-/* airymaxos-build/ld-scripts/deterministic.ld */
-/* 确定性链接脚本 */
-
-SECTIONS
-{
-    /* 强制节区顺序确定 */
-    . = 0xffffffff80000000;
-    .text : {
-        *(.text.head)
-        *(.text)
-        /* 显式排序符号 */
-        *(SORT(.text.*))
-    }
-    
-    /* 构建ID 使用 SHA-1（确定性） */
-    .note.gnu.build-id : {
-        PROVIDE(build_id = .);
-        *(.note.gnu.build-id)
-    }
-    
-    /* 调试信息确定性排序 */
-    .debug_info : { *(.debug_info) }
-    .debug_abbrev : { *(.debug_abbrev) }
-    .debug_line : { *(.debug_line) }
-    .debug_str : { *(SORT(.debug_str)) }
-}
-```
-
-### 4.4 归档工具确定性
-
-```bash
-# ar 归档确定性标志（D = 确定性）
-ar rcsD libairymaxos.a *.o
-
-# 或使用 ar 的 --date 选项指定时间戳
-ar rcs --date=@${SOURCE_DATE_EPOCH} libairymaxos.a *.o
-
-# tar 归档确定性
-tar --sort=name \
-    --mtime="@${SOURCE_DATE_EPOCH}" \
+tar --sort=name --mtime=@${SOURCE_DATE_EPOCH} \
     --owner=0 --group=0 --numeric-owner \
-    --mode=go+u,go-w \
-    -cf airymaxos.tar .
+    --exclude=__pycache__ --exclude='*.pyc' \
+    --exclude=target --exclude=.git \
+    -cf - <dir> | gzip -n
 ```
+
+上游 tarball 先校验：spec 中的 `# spec-lint: source-url` 或 `source-rpm` 声明带 SHA-256，驱动校验通过后才送进 `rpmbuild`。
+
+### 4.2 编译与打包
+
+- `build-rpms.sh` 导出 `SOURCE_DATE_EPOCH`（缺省 `1468923400`）、`TZ=UTC`、`LANG=C.UTF-8`、`LC_ALL=C.UTF-8`。
+- 内核 spec 在 `%build` 重读 epoch，设置 `KBUILD_BUILD_*` 与 `KCFLAGS` 后执行 `make`。
+- 内核包设置 `debug_package %{nil}`，不生成 debuginfo 子包。
+- 内核包用 `%global __spec_install_post %{nil}` 关闭后处理。直接动因是 `brp-strip` 会剥掉模块尾部签名，顺带消除该后处理引入的字节差异；perf 与 bpftool 在 `%install` 内显式 strip。
+
+### 4.3 验证边界
+
+RPM 路径**没有**双跑字节比对门禁：`build-rpms.sh` 只产出 `build-manifest.txt`，记录 `build_id`、`source_date_epoch` 与各包摘要；`release-verify` 重算已落盘 RPM 的 SHA-256，证明清单与文件一致；`kernel-refbuild` 校验 `airy_defconfig` 的 CONFIG、LSM 与 BTF 段，属于产物就绪检查；`alk-size` 只比较两次内核镜像字节数，用于体积守恒。因此只能表述为"输入已归一、同一轮清单可自证"。
+
+### 4.4 四架构
+
+`release-kernel` 固定构建 x86_64、aarch64、riscv64、loongarch64 四腿，共享同一配方与 epoch/locale 规则。非本机架构通过 `cross_prefix` 交叉编译；`perf` 与 `bpftool` 只在 `%{native}` 为真时构建，因此各架构包内容集合并不完全对称。
 
 ---
 
-## 5. RPM 可重现构建
+## 5. ISO 路径
 
-### 5.1 RPM 可重现构建原理
+### 5.1 组装链路
 
-RPM 包的可重现构建需要控制 3 个层面：
-1. **源 RPM（SRPM）确定性**：源码 tarball + patch 顺序 + spec 文件
-2. **构建环境确定性**：构建依赖版本 + 编译器版本 + 系统库版本
-3. **二进制 RPM 确定性**：文件排序 + 时间戳 + 文件权限 + 摘要算法
-
-### 5.2 RPM spec 可重现构建标志
-
-```spec
-# airymaxos-kernel.spec（节选）
-# 可重现构建 RPM spec 标志
-
-%global source_date_epoch_from_changelog 1
-%global _build_id_links all
-%global _missing_build_ids_terminate_build 1
-%global _no_reorder_build_id_links 1
-
-# 强制确定性文件排序
-%global _tmppath /var/tmp
-%global _rpmfilename %%{ARCH}/%%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm
-
-# 禁用非确定性的 debuginfo 编辑
-%global _include_minidebuginfo 0
-%global _find_debuginfo_dwz_opts ""
-
-Name:           airymaxos-kernel
-Version:        1.0.1
-Release:        1%{?dist}
-Summary:        AirymaxOS Kernel (Linux 6.6 based)
-
-%build
-# 设置 SOURCE_DATE_EPOCH
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-
-# 可重现构建编译器标志
-export CFLAGS="%{optflags} -ffile-prefix-map=%{_builddir}=/usr/src/airymaxos"
-export LDFLAGS="-Wl,--build-id=sha1 -Wl,--no-insert-timestamp"
-
-make %{?_smp_mflags} CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS"
-
-%install
-# 确定性安装
-make INSTALL_MOD_PATH=%{buildroot} INSTALL_MOD_STRIP=1 modules_install
-# 强制文件时间戳
-find %{buildroot} -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-
-%files
-# 文件列表确定性排序（按字母序）
-%defattr(-,root,root,-)
-/boot/vmlinuz-%{version}
-/lib/modules/%{version}/...
+```
+ci/ci.sh assemble
+  → distro/ci/run-image-ci.sh
+  → distro/scripts/build-iso.sh（mkksiso）
+  → distro/scripts/lib/iso_post.sh（xorriso 写回、isohybrid、implantisomd5）
 ```
 
-### 5.3 RPM 构建脚本
+### 5.2 已固定的输入
+
+- `build-iso.sh` 导出 `SOURCE_DATE_EPOCH`（缺省 `1468923400`）、`TZ=UTC`、`LANG=C.UTF-8`、`LC_ALL=C.UTF-8`，并设 `umask 022`。
+- `run-image-ci.sh` 的 `sde_env()` 优先使用调用方 epoch；未给出时取 `distro` 子仓末次提交时间，而非发布超项目提交时间。这与 `release.yml` 口径不同，跨仓库复核需注意。
+- `build-iso.sh` 写出 `iso-manifest.txt`，记录 epoch、ISO 摘要、`ks.cfg` 摘要与底座 ISO 摘要。
+
+### 5.3 未验证的部分
+
+ISO 的字节级确定性**未实现、未验证**：`mkksiso` 不承诺逐字节可重现，卷创建时间与目录记录顺序由工具内部决定；`iso_post.sh` 的 `xorriso -indev ... -outdev ... -boot_image any keep -map ...` 只做内容写回，未固定卷日期或全部文件日期；`isohybrid_sync.py` 重写分区表与引导表（位于 `distro/tools/`），`implantisomd5` 写入校验和，两者都改变字节且无"同输入两次写入是否相同"的断言；仓库没有 ISO 双跑比对门禁，也没有 xorriso 版本锁。
+
+当前只能保证"同一份落盘 ISO 的摘要可被复核"，不能保证"两次组装得到同一份 ISO"。
+
+### 5.4 当前替代保障
+
+`build-iso.sh` 的 `write_manifest()` 写出 ISO 的 SHA-256 与 epoch；`iso-checksum` 校验上传下载后的字节；`release-verify` 核对 ISO、同名 `.sha256`、通道清单与载荷；`iso-publish` 以内容寻址校验远端分块；`attest --kind iso` 证明这盘 ISO 由哪个提交、哪次运行产出。五者共同回答"这份落盘字节是否完整、可归因"，都不回答"两次组装是否相同"。
+
+---
+
+## 6. OCI 镜像与载荷
+
+### 6.1 基础镜像
+
+`release-oci.sh` 以 `--build-arg SOURCE_DATE_EPOCH`、`AIRY_VERSION`、`RPM_ARCH`、`TZ=UTC`、`LC_ALL=C` 调用 `docker build`。`Containerfile.agent-base` 以 openEuler 24.03 LTS SP3 为基础镜像（tag 固定，未锁 digest），安装内核与 SDK，最后统一 `touch` 文件时间并清理 dnf 缓存。epoch 缺省取末次提交时间。
+
+### 6.2 未验证边界
+
+OCI 路径**没有**双跑字节比对：`docker build` 不保证 image config 的 `created` 字段来自 `SOURCE_DATE_EPOCH`；层摘要受基础镜像、构建器版本、文件系统与压缩实现影响，仓库未锁 `docker`/BuildKit 版本；`release-oci` 只导出并推送 `oci-image-<tag>.tar`，不比较两次构建的层 digest；`cosign sign` 绑定推送 digest，证明"签的是这份字节"，不证明"可被重建"。
+
+### 6.3 载荷分块
+
+`payload-publish.sh` 把 RPM 载荷打成 OCI 制品，打包参数固定为 `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner`，mtime 归零而非取发布 epoch。推送前审计 `count=` 与逐包 SHA-256，推送后回读比对文件数、逐包摘要与层摘要。这保证同一批文件在本机与云端得到同一 tag 摘要，但不设跨轮双跑断言。
+
+### 6.4 SDK 层
+
+基础镜像展开的 SDK 来自同一发布批次的 `agent-linux-sdk-*.tar.gz`。SDK tar 有双跑字节断言，因此镜像内 SDK 文件字节与归档一致；镜像层仍受上述 OCI 未验证因素影响。
+
+---
+
+## 7. SDK 与烧录工具
+
+### 7.1 打包确定性
+
+`ci/gates/tool-pack.sh` 同时产出：
+
+- `agent-linux-sdk-<ver>.tar.gz`：`tar --format=gnu --sort=name --mtime=@epoch --owner=0 --group=0 --numeric-owner`，再 `gzip -n -9`。
+- `airy-flash-<ver>.pyz`：内联 Python 生成，成员按名字排序，时间固定 `(1980, 1, 1, 0, 0, 0)`，全部 `ZIP_STORED`，权限固定 `0755`/`0644`，`create_system=3`。
+
+### 7.2 门禁内双跑
+
+`tool-pack` 在临时目录再打包一次，逐文件 `cmp -s`，不一致直接失败：
+
+```
+cmp -s "${OUT}/${f}" "${work}/${f}" || die "${f} 两次打包不一致（确定性被破坏）"
+```
+
+随后执行 `python3 airy-flash-<ver>.pyz --version` 自检，确认 shebang + ZIP 结构可被 `zipimport` 正确加载。
+
+### 7.3 范围说明
+
+SDK 目前以源码 tarball 与单文件 pyz 交付，**没有** Python wheel / Rust crate 的发布构建。wheel/crate 的字节级可重现构建是设计目标（未实现），不在现有门禁覆盖范围内。
+
+---
+
+## 8. 清单、SBOM 与 ABI 报告
+
+### 8.1 SPDX SBOM
+
+`release-sbom` 对内核子仓与 7 个用户态子仓分别跑 `syft -o spdx-json`，再由 `merge_sbom.py` 合并为 `sbom-agent-linux-<ver>.spdx.json`。确定性来自合并器：
+
+- `creationInfo.created` 只从 `SOURCE_DATE_EPOCH` 派生，未设时取当前 UTC。
+- `packages`、`files` 按 SPDXID 排序，关系按 `(from, type, to)` 去重排序。
+- 序列化使用 `sort_keys=True`，物料路径相对子仓根。
+
+门禁不设双跑步骤，确定性由构造保证；复核方式见 `06-sbom-generation.md` §8.5。
+
+### 8.2 Rust 依赖 SBOM
+
+`rust-sbom generate` 从 `cargo metadata` 取组件，只写名字、版本、许可证与锁内摘要；`rust-sbom verify` 在内存中生成两份清单并逐字节比较，同时检查组件数、许可证允许集与本地路径泄漏。该路径不读 `SOURCE_DATE_EPOCH`，因为不输出时间字段。
+
+### 8.3 syscall ABI 报告
+
+`release-abi` 调用 `tools/abi-check` 做真实判定，报告本身只做三件事：把 epoch 换算成 ISO-8601 UTC 时间写入报告头；把仓库根前缀剥掉、路径相对化；判定失败时不产出报告。仓库不设 ABI 报告双跑门禁，确定性依赖这三条构造约束。
+
+### 8.4 摘要清单与签名
+
+`release-sign` 对发布资产逐一计算 SHA-256 并写入清单，再对清单做 GPG 签名。`release-verify` 在另一台 runner 上重算摘要，断言清单文件存在且一致、ISO 与同名 `.sha256` 逐字一致、通道清单的内核摘要与同架构主包同字节、载荷清单中的内核包存在且摘要相等。这是"落盘字节未变"的证明，不是"跨轮构建相同"的证明。
+
+---
+
+## 9. 门禁与验证矩阵
+
+### 9.1 调度方式
+
+所有门禁由 `ci/ci.sh <gate>` 调度，实现在 `ci/gates/`，可对着产物在本地重放。发布与镜像工作流只负责检出、编排与上传，判定逻辑不写进 YAML。
+
+### 9.2 与确定性相关的门禁
+
+| 门禁 | 真正断言的内容 | 与可重现的关系 |
+|------|----------------|----------------|
+| `tool-pack` | 两次打包逐字节相同 | 字节级双跑 |
+| `release-config` | 两次快照逐字节相同 | 字节级双跑 |
+| `release-source` | 解包后哨兵、子仓文件、`.git` 残留 | 结构自证，无双跑 |
+| `release-sbom` | 扫描成功、合并成功 | 构造保证，无双跑 |
+| `rust-sbom verify` | 两次生成逐字节相同、无本机路径 | 字节级双跑 |
+| `release-abi` | 判定通过、报告可写、溯源完整 | 构造保证，无双跑 |
+| `release-verify` | 摘要清单与落盘文件一致 | 传输/落盘一致性 |
+| `iso-checksum` | ISO 与摘要一致 | 传输/落盘一致性 |
+| `build-provenance` | 指纹接线九段未断 | 来源可归因，不判字节 |
+| `build-drift` | 单段耗时是否超基线 2 倍 | 性能告警，不判字节 |
+| `build-budget` | 台账基线之和是否 ≥ 实测合计 ×1.2 | 预算棘轮，不判字节 |
+| `kernel-refbuild` | CONFIG、LSM、BTF 段就绪 | 产物就绪，不判字节 |
+| `alk-size` | 两次内核镜像字节数相同 | 体积守恒，不判字节 |
+| `attest` | subject 摘要、buildId、提交、资产集合 | 来源证明，不判字节 |
+| `payload-publish` / `iso-publish` | 推送后回读摘要与分块 | 内容寻址，不判跨轮 |
+
+### 9.3 双跑字节比对覆盖
+
+| 产物 | 双跑字节比对 | 证据 |
+|------|--------------|------|
+| SDK tar | 是 | `tool-pack` 的 `cmp -s` |
+| `airy-flash` pyz | 是 | `tool-pack` 的 `cmp -s` |
+| defconfig 快照 | 是 | `release-config` 的 `cmp -s` |
+| Rust SBOM | 是 | `rust_sbom.py` 两次生成比对 |
+| 源码 tarball | 否 | 仅结构自证 |
+| SPDX SBOM | 否 | 构造保证 |
+| ABI 报告 | 否 | 构造保证 |
+| RPM | 否 | 摘要与来源证明 |
+| ISO | 否 | 摘要与来源证明 |
+| OCI 镜像 | 否 | cosign digest 与摘要 |
+| 载荷分块 | 否 | 同轮回读 |
+| QCOW2 | 不适用 | 未实现 |
+
+### 9.4 本地复放入口
 
 ```bash
-#!/bin/bash
-# airymaxos-build/scripts/reproducible-rpm-build.sh
-# 可重现 RPM 构建脚本
-
-set -euo pipefail
-
-SRC_DIR="${1:?Usage: $0 <src_dir> <arch>}"
-ARCH="${2:?Architecture required (x86_64|aarch64|riscv64)}"
-
-# 1. 设置确定性环境
-export SOURCE_DATE_EPOCH=$(git -C "$SRC_DIR" log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-export LANG=C
-umask 022
-
-echo "[reproducible] SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
-echo "[reproducible] Architecture=$ARCH"
-
-# 2. 准备构建环境
-BUILD_DIR=$(mktemp -d /var/tmp/airymaxos-build.XXXXXX)
-trap "rm -rf $BUILD_DIR" EXIT
-
-# 3. 复制源码（确定性排序）
-rsync -a --delete "$SRC_DIR/" "$BUILD_DIR/S/"
-
-# 4. 安装构建依赖
-dnf builddep -y "$BUILD_DIR/S/airymaxos-kernel.spec"
-
-# 5. 构建 SRPM
-rpmbuild -bs \
-    --define "_topdir $BUILD_DIR" \
-    --define "_srcrpmdir $BUILD_DIR/SRPMS" \
-    --define "_sourcedir $BUILD_DIR/S" \
-    --define "_specdir $BUILD_DIR/S" \
-    "$BUILD_DIR/S/airymaxos-kernel.spec"
-
-# 6. 构建二进制 RPM
-rpmbuild -bb \
-    --define "_topdir $BUILD_DIR" \
-    --define "_rpmdir $BUILD_DIR/RPMS" \
-    --define "_sourcedir $BUILD_DIR/S" \
-    --target "$ARCH" \
-    "$BUILD_DIR/S/airymaxos-kernel.spec"
-
-# 7. 计算产物 SHA-256
-echo "[reproducible] Product SHA-256:"
-sha256sum "$BUILD_DIR"/RPMS/$ARCH/*.rpm
-
-# 8. 导出构建环境指纹
-cat > "$BUILD_DIR/build-manifest.json" <<EOF
-{
-  "source_date_epoch": $SOURCE_DATE_EPOCH,
-  "git_commit": "$(git -C "$SRC_DIR" rev-parse HEAD)",
-  "git_branch": "$(git -C "$SRC_DIR" rev-parse --abbrev-ref HEAD)",
-  "architecture": "$ARCH",
-  "builder_gcc": "$(gcc --version | head -1)",
-  "builder_kernel": "$(uname -r)",
-  "builder_os": "$(cat /etc/os-release | grep PRETTY_NAME | cut -d= -f2)",
-  "build_timestamp": $(date +%s)
-}
-EOF
-cp "$BUILD_DIR/build-manifest.json" ./build-manifest.json
-
-echo "[reproducible] Build complete. Manifest: ./build-manifest.json"
+export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
+ci/ci.sh tool-pack --out out-a --version 1.0.2
+ci/ci.sh tool-pack --out out-b --version 1.0.2
+cmp out-a/agent-linux-sdk-1.0.2.tar.gz out-b/agent-linux-sdk-1.0.2.tar.gz
 ```
 
-### 5.4 RPM 验证流程
-
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/verify-reproducible-rpm.sh
-# 验证 RPM 可重现性
-
-set -euo pipefail
-
-RPM_A="${1:?First RPM required}"
-RPM_B="${2:?Second RPM required}"
-
-echo "[verify] Comparing RPM A: $RPM_A"
-echo "[verify] Comparing RPM B: $RPM_B"
-
-# 1. SHA-256 对比
-SHA_A=$(sha256sum "$RPM_A" | cut -d' ' -f1)
-SHA_B=$(sha256sum "$RPM_B" | cut -d' ' -f1)
-
-if [ "$SHA_A" = "$SHA_B" ]; then
-    echo "[verify] ✓ SHA-256 match (bit-for-bit identical)"
-    exit 0
-fi
-
-echo "[verify] ✗ SHA-256 mismatch, running diffoscope analysis..."
-
-# 2. diffoscope 深度分析
-diffoscope "$RPM_A" "$RPM_B" > reproducible-diff.txt 2>&1 || true
-
-# 3. 提取关键差异
-DIFF_COUNT=$(grep -c "^│\|^-" reproducible-diff.txt || true)
-echo "[verify] Differences found: $DIFF_COUNT"
-echo "[verify] See reproducible-diff.txt for details"
-
-exit 1
-```
+其余入口：`ci/ci.sh release-config snapshot --ver 1.0.2`、`release-source snapshot --ver 1.0.2`、`release-sbom --ver 1.0.2`、`rust-sbom verify`、`build-provenance --source .`。门禁自带的双跑断言会直接给出结论；手工 `cmp` 只用于独立复核 SDK。
 
 ---
 
-## 6. ISO 镜像可重现构建
+## 10. 构建来源与证明
 
-### 6.1 ISO 不可重现根源
+### 10.1 BUILD_ID 指纹
 
-ISO 镜像的不可重现根源主要有 3 个：
-1. **El Torito 引导记录**：包含构建时间戳
-2. **ISO 9660 元数据**：卷创建时间、应用名称等
-3. **文件排序**：Rock Ridge 扩展中的文件顺序
+`distro/scripts/lib/buildid.sh` 按四级优先级取构建来源指纹：`AIRYMAX_BUILD_ID`（发布流水线显式指定，原样使用）；`AIRYMAX_RUN_ID` + `AIRYMAX_COMMIT`（生成 `r<run>-g<sha12>`）；git 短 sha（生成 `g<sha12>`，用于本地开发）；配方摘要（生成 `src-<sha12>`，用于无 git、无流水线变量的构建机）。
 
-### 6.2 xorriso 可重现构建
+指纹以 `airy_build_id` 宏注入 `rpmbuild`，由 `airymaxos-release` 写入 os-release 的 `BUILD_ID` 与构建标记文件。镜像清单搬运该值，`image-verify` 比对镜像内外指纹，运行期探针 T18 回读。
 
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/reproducible-iso-build.sh
-# 可重现 ISO 镜像构建
+### 10.2 `build-provenance` 的范围
 
-set -euo pipefail
+`ci/gates/build-provenance.sh` 只做**静态接线断言**，不判定指纹取值：`buildid.sh` 仍有 `airy_build_id()` 与四级取值；`build-rpms.sh` 仍解析指纹、注入 `airy_build_id` 宏、写出 `build_id=`；`airymaxos-release.spec` 仍以 `unset` 为缺省并断言宏已注入、两处 `BUILD_ID` 逐字相等；镜像清单仍写出 `build_id=`，`image-verify` 仍比对，冒烟用例仍登记 T18。这条门禁回答"来源链有没有断口"，不回答"两份构建是否同字节"。
 
-ROOTFS="${1:?Rootfs directory required}"
-OUTPUT="${2:?Output ISO path required}"
-ISO_LABEL="AIRYMAXOS"
+### 10.3 `attest` 的范围
 
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
+`ci/gates/attest.sh` 生成 in-toto Statement / SLSA Provenance v1：
 
-# 1. 确定性文件排序
-find "$ROOTFS" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-find "$ROOTFS" -exec chmod go+u,go-w {} +
+| 字段 | 内容 |
+|------|------|
+| `_type` | `https://in-toto.io/Statement/v1` |
+| `predicateType` | `https://slsa.dev/provenance/v1` |
+| `subject` | 单个 ISO 或整套发布资产的 `name + sha256` 集合 |
+| `buildType` | `.../buildtypes/oci-iso/v1` 或 `.../buildtypes/release-assets/v1` |
+| `externalParameters` | `tag`、`kind`、subject 数量；ISO 另含架构与介质相对路径 |
+| `internalParameters` | `buildId`、`commit`、`repository`、`runId`、`ref` |
+| `resolvedDependencies` | `git+<server>/<repo>@<commit>` 与 `gitCommit` |
+| `runDetails` | builder URL 与 invocation ID |
 
-# 2. xorriso 可重现构建
-xorriso -as mkisofs \
-    -r -V "$ISO_LABEL" \
-    -J -joliet-long \
-    -no-emul-boot \
-    -boot-load-size 4 \
-    -boot-info-table \
-    -input-charset utf-8 \
-    -output "$OUTPUT" \
-    -volume_date all_file_dates "@${SOURCE_DATE_EPOCH}" \
-    -volume_date creation "@${SOURCE_DATE_EPOCH}" \
-    -volume_date modification "@${SOURCE_DATE_EPOCH}" \
-    -volume_date expiration "9999999999" \
-    -volume_date effective "@${SOURCE_DATE_EPOCH}" \
-    -appid "AirymaxOS 1.0.1" \
-    -publisher "SPHARX Ltd." \
-    -sysid "AirymaxOS" \
-    -preparer "agent-linux Reproducible Build" \
-    -b isolinux/isolinux.bin \
-    -c isolinux/boot.cat \
-    -sort-weight 0 / \
-    "$ROOTFS"
+证明不含时间戳，JSON 以 `sort_keys=True` 写出；同一组事实重复生成得到相同字节，发布时可以"保留原证明并跳过"而不是覆盖。发布后通过 OCI 注解携带 subject 摘要与 buildId，回读时校验。
 
-# 3. 计算 SHA-256
-echo "[reproducible] ISO SHA-256:"
-sha256sum "$OUTPUT"
+### 10.4 与字节重现的边界
 
-# 4. isohybrid 处理（可 UEFI 启动）
-isohybrid --uefi "$OUTPUT"
-
-# 5. 重新计算 SHA-256（isohybrid 修改了引导扇区）
-echo "[reproducible] ISO SHA-256 (after isohybrid):"
-sha256sum "$OUTPUT"
-```
-
-### 6.3 ISO 验证
-
-```bash
-#!/bin/bash
-# 验证 ISO 可重现性
-
-ISO_A="${1:?First ISO required}"
-ISO_B="${2:?Second ISO required}"
-
-# 1. SHA-256 对比
-if sha256sum "$ISO_A" "$ISO_B" | awk '{print $1}' | sort -u | wc -l | grep -q "^1$"; then
-    echo "[verify] ✓ ISO SHA-256 match (bit-for-bit identical)"
-    exit 0
-fi
-
-# 2. ISO 内容对比
-echo "[verify] ✗ SHA-256 mismatch, comparing ISO contents..."
-
-# 挂载两个 ISO 并对比内容
-mkdir -p /mnt/iso_a /mnt/iso_b
-mount -o loop,ro "$ISO_A" /mnt/iso_a
-mount -o loop,ro "$ISO_B" /mnt/iso_b
-trap "umount /mnt/iso_a /mnt/iso_b" EXIT
-
-diff -r /mnt/iso_a /mnt/iso_b && echo "[verify] ✓ Content identical" || echo "[verify] ✗ Content differs"
-
-# 3. ISO 元数据对比
-echo "[verify] ISO metadata A:"
-isoinfo -d -i "$ISO_A"
-echo "[verify] ISO metadata B:"
-isoinfo -d -i "$ISO_B"
-```
+来源证明证明"谁在什么输入下产出了这批字节"，不证明"这批字节可被任何人重建"。当前只有 SDK、`airy-flash`、defconfig 与 Rust SBOM 具备字节级双跑证据；RPM、ISO、OCI 仍依赖摘要、签名与证明组成的信任链。
 
 ---
 
-## 7. QCOW2 镜像可重现构建
+## 11. 跨架构
 
-### 7.1 QCOW2 不可重现根源
+### 11.1 架构矩阵
 
-QCOW2 镜像的不可重现根源主要有 4 个：
-1. **文件系统元数据**：inode 创建时间、修改时间
-2. **UUID 生成**：文件系统 UUID 随机生成
-3. **块分配顺序**：文件系统块分配依赖写入顺序
-4. **QCOW2 头部**：镜像创建时间戳
+| 架构 | 交叉前缀 | 备注 |
+|------|----------|------|
+| x86_64 | 本机 | 参考配置构建 `kernel-refbuild` 也固定 x86_64 |
+| aarch64 | `aarch64-linux-gnu-` | 同一配方与 epoch |
+| riscv64 | `riscv64-linux-gnu-` | 同一配方与 epoch |
+| loongarch64 | `loongarch64-linux-gnu-` | 同一配方与 epoch |
 
-### 7.2 确定性 QCOW2 构建
+### 11.2 共享的确定性输入
 
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/reproducible-qcow2-build.sh
-# 可重现 QCOW2 镜像构建
+各架构共享同一份 `SOURCE_DATE_EPOCH`、`TZ`、`LC_ALL`；同一套 `build-rpms.sh` 打包规则（源归档排序、固定 mtime、属主归零）；同一份内核 spec 的 `KBUILD_BUILD_*` 与 `-ffile-prefix-map`；同一套 `build_id` 注入与清单字段。
 
-set -euo pipefail
+### 11.3 跨架构验证状态
 
-ROOTFS="${1:?Rootfs directory required}"
-OUTPUT="${2:?Output QCOW2 path required}"
-SIZE="${3:-10G}"
-
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-
-# 1. 创建原始磁盘镜像
-RAW_IMG=$(mktemp /var/tmp/airymaxos-raw.XXXXXX.img)
-trap "rm -f $RAW_IMG" EXIT
-
-# 2. 创建 ext4 文件系统（固定 UUID + 固定时间戳)
-dd if=/dev/zero of="$RAW_IMG" bs=1M count=0 seek=$(numfmt --from=iec "$SIZE")
-mkfs.ext4 -F \
-    -U "00000000-0000-0000-0000-$(printf '%012x' $SOURCE_DATE_EPOCH)" \
-    -T now="@${SOURCE_DATE_EPOCH}" \
-    -E lazy_itable_init=0,lazy_journal_init=0 \
-    -m 0 \
-    "$RAW_IMG"
-
-# 3. 挂载并填充 rootfs
-MOUNT_POINT=$(mktemp -d /var/tmp/airymaxos-mount.XXXXXX)
-mount -o loop "$RAW_IMG" "$MOUNT_POINT"
-trap "umount $MOUNT_POINT; rmdir $MOUNT_POINT; rm -f $RAW_IMG" EXIT
-
-# 4. 确定性复制 rootfs
-rsync -a --delete \
-    --no-times \
-    --no-perms \
-    --no-owner \
-    --no-group \
-    "$ROOTFS/" "$MOUNT_POINT/"
-
-# 5. 强制文件时间戳
-find "$MOUNT_POINT" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-find "$MOUNT_POINT" -exec chmod go+u,go-w {} +
-
-# 6. 卸载并同步
-sync
-umount "$MOUNT_POINT"
-rmdir "$MOUNT_POINT"
-
-# 7. 转换为 QCOW2（确定性）
-qemu-img convert -f raw -O qcow2 \
-    -o compat=1.1,cluster_size=65536,preallocation=off \
-    "$RAW_IMG" "$OUTPUT"
-
-# 8. 计算 SHA-256
-echo "[reproducible] QCOW2 SHA-256:"
-sha256sum "$OUTPUT"
-```
-
-### 7.3 QCOW2 验证
-
-```bash
-#!/bin/bash
-# 验证 QCOW2 可重现性
-
-QCOW2_A="${1:?First QCOW2 required}"
-QCOW2_B="${2:?Second QCOW2 required}"
-
-# 1. SHA-256 对比
-if sha256sum "$QCOW2_A" "$QCOW2_B" | awk '{print $1}' | sort -u | wc -l | grep -q "^1$"; then
-    echo "[verify] ✓ QCOW2 SHA-256 match (bit-for-bit identical)"
-    exit 0
-fi
-
-# 2. qemu-img compare 内容对比
-echo "[verify] ✗ SHA-256 mismatch, running qemu-img compare..."
-if qemu-img compare "$QCOW2_A" "$QCOW2_B"; then
-    echo "[verify] ✓ Content identical (metadata differs only)"
-else
-    echo "[verify] ✗ Content differs"
-    exit 1
-fi
-```
+跨架构、跨机器的字节一致性**未验证**：没有"两台不同架构机器构建同一输入并比对字节"的门禁；`kernel-refbuild` 只验证配置与产物就绪；`alk-size` 只验证同配置两次构建的镜像字节数相等；交叉编译与原生编译工具链不同，`perf`/`bpftool` 只在原生架构构建，包内容集合并不完全对称；各架构 RPM 只做摘要清单与来源证明，不做双跑比对。因此跨架构目前是"输入与流程统一"，不是"输出逐字节统一"。
 
 ---
 
-## 8. 容器镜像可重现构建
+## 12. 未实现与未验证清单
 
-### 8.1 OCI 镜像不可重现根源
-
-OCI 容器镜像的不可重现根源主要有 3 个：
-1. **层摘要（layer digest）**：层内容依赖构建顺序
-2. **配置摘要（config digest）**：配置包含创建时间戳
-3. **基础镜像版本**：基础镜像版本浮动
-
-### 8.2 Buildah 可重现构建
-
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/reproducible-container-build.sh
-# 可重现 OCI 容器镜像构建
-
-set -euo pipefail
-
-CONTAINERFILE="${1:?Containerfile path required}"
-IMAGE_NAME="${2:?Image name required}"
-
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-
-# 1. 使用 buildah 可重现构建
-buildah bud \
-    --build-arg SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
-    --build-arg TZ=UTC \
-    --build-arg LC_ALL=C \
-    --timestamp $SOURCE_DATE_EPOCH \
-    --format docker \
-    --tag "$IMAGE_NAME" \
-    -f "$CONTAINERFILE"
-
-# 2. 导出为 OCI 镜像（确定性）
-buildah push \
-    --format oci \
-    "$IMAGE_NAME" \
-    "oci-dir:$IMAGE_NAME-oci"
-
-# 3. 计算各层摘要
-echo "[reproducible] Layer digests:"
-skopeo inspect --format '{{range .Layers}}{{.Digest}}{{"\n"}}{{end}}' \
-    "oci:$IMAGE_NAME-oci"
-
-# 4. 计算配置摘要
-echo "[reproducible] Config digest:"
-skopeo inspect --format '{{.Digest}}' \
-    "oci:$IMAGE_NAME-oci"
-```
-
-### 8.3 可重现 Containerfile 模板
-
-```dockerfile
-# cloudnative/oci/Containerfile.agent-base
-# 可重现 Agent 基础镜像
-# 基底镜像须与 distro 目标发行版同源（openEuler 24.03 LTS SP2），
-# 否则 dnf 与 glibc/ABI 会与目标系统错位。
-
-ARG BASE_IMAGE=docker.io/openeuler/openeuler:24.03-lts-sp2
-FROM $BASE_IMAGE
-
-# 构建参数（确定性）
-ARG SOURCE_DATE_EPOCH
-ARG TZ=UTC
-ARG LC_ALL=C
-
-# 设置确定性环境
-ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH
-ENV TZ=$TZ
-ENV LC_ALL=$LC_ALL
-
-# 安装确定性依赖（固定版本）
-RUN dnf install -y \
-        airymaxos-sdk-python-1.0.1 \
-        airymaxos-sdk-rust-1.0.1 \
-    && dnf clean all
-
-# 复制 Agent 代码（确定性时间戳）
-COPY --chown=0:0 agent-src/ /opt/agent/
-
-# 设置工作目录
-WORKDIR /opt/agent
-
-# 安装 Python 依赖
-RUN pip install --no-cache-dir --no-deps -r requirements.txt
-
-# 强制文件时间戳
-RUN find / -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} + 2>/dev/null || true
-
-# 入口点
-ENTRYPOINT ["python3", "-m", "agent.main"]
-```
+| 项 | 状态 | 当前替代或后续动作 |
+|----|------|--------------------|
+| RPM 双跑字节比对 | 未实现 | `build-manifest.txt` 摘要、`release-verify` 重算、`attest` 来源证明 |
+| ISO 双跑字节比对 | 未实现 | `iso-manifest.txt`、`iso-checksum`、`release-verify`、`iso-publish` 内容寻址 |
+| xorriso / mkksiso 确定性参数 | 未实现、未验证 | 仅固定 epoch、时区与 locale；需固定卷日期与工具版本 |
+| OCI 层与 image config 字节重现 | 未验证 | `touch -d` 归一文件时间；cosign 绑定发布 digest |
+| SPDX SBOM 双跑门禁 | 未设 | 合并器构造保证；按 `06-sbom-generation.md` §8.5 手工复核 |
+| 源码 tarball 双跑门禁 | 未设 | 解包结构自证与摘要 |
+| ABI 报告双跑门禁 | 未设 | epoch 换算时间、路径相对化 |
+| 载荷分块跨轮双跑 | 未设 | 推送前审计、推送后回读 |
+| QCOW2 发行镜像 | 未实现 | 无发行产物；`qemu-img` 仅用于安装测试 |
+| wheel / crate 字节级重现 | 未实现 | SDK 以源码 tarball 与 pyz 交付 |
+| 跨架构 / 跨机器字节一致性 | 未验证 | 各架构独立构建与摘要 |
+| diffoscope 差异分析 | 未接入 | 失败时人工比较摘要、清单与日志 |
+| RPM 头部时间与负载压缩固定 | 未实现 | 依赖 `rpmbuild` 默认行为，未设相关宏 |
 
 ---
 
-## 9. SDK 包可重现构建
+## 13. 安全与供应链含义
 
-### 9.1 Python wheel 可重现构建
-
-```bash
-#!/bin/bash
-# 可重现 Python wheel 构建
-
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-export PYTHONHASHSEED=0
-
-# 1. 清理旧构建
-rm -rf build/ dist/ *.egg-info/
-
-# 2. 构建 wheel（确定性）
-python -m pip wheel \
-    --no-deps \
-    --no-build-isolation \
-    --wheel-dir dist/ \
-    .
-
-# 3. 修正 wheel 时间戳
-WHEEL_FILE=$(ls dist/*.whl | head -1)
-ZIP_DIR=$(mktemp -d)
-unzip -d "$ZIP_DIR" "$WHEEL_FILE"
-find "$ZIP_DIR" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-(cd "$ZIP_DIR" && zip -X -r "$OLDPWD/$WHEEL_FILE" .)
-rm -rf "$ZIP_DIR"
-
-# 4. 计算 SHA-256
-echo "[reproducible] Wheel SHA-256:"
-sha256sum "$WHEEL_FILE"
-```
-
-### 9.2 Rust crate 可重现构建
-
-```bash
-#!/bin/bash
-# 可重现 Rust crate 构建
-
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-
-# 1. 清理旧构建
-cargo clean
-
-# 2. 构建 crate（确定性）
-RUSTFLAGS="--remap-path-prefix $PWD=/usr/src/airymaxos" \
-cargo build --release
-
-# 3. 打包 crate
-cargo package --no-verify
-
-# 4. 修正 crate 时间戳
-CRATE_FILE=$(ls target/package/*.crate | head -1)
-TAR_DIR=$(mktemp -d)
-tar xf "$CRATE_FILE" -C "$TAR_DIR"
-find "$TAR_DIR" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-(cd "$TAR_DIR" && tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" \
-    --owner=0 --group=0 --numeric-owner \
-    -cf "$OLDPWD/$CRATE_FILE" .)
-rm -rf "$TAR_DIR"
-
-# 5. 计算 SHA-256
-echo "[reproducible] Crate SHA-256:"
-sha256sum "$CRATE_FILE"
-```
-
-### 9.3 C header tarball 可重现构建
-
-```bash
-#!/bin/bash
-# 可重现 C header tarball 构建
-
-export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-export TZ=UTC
-export LC_ALL=C
-
-# 1. 收集 [SC] 共享契约层头文件
-mkdir -p airymaxos-headers/airymax
-cp include/uapi/linux/airymax/*.h airymaxos-headers/airymax/
-
-# 2. 强制时间戳
-find airymaxos-headers -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-find airymaxos-headers -exec chmod 0644 {} +
-
-# 3. 创建确定性 tarball
-tar --sort=name \
-    --mtime="@${SOURCE_DATE_EPOCH}" \
-    --owner=0 --group=0 --numeric-owner \
-    --mode=go+u,go-w \
-    -czf airymaxos-headers-1.0.1.tar.gz \
-    airymaxos-headers/
-
-# 4. 计算 SHA-256
-echo "[reproducible] Header tarball SHA-256:"
-sha256sum airymaxos-headers-1.0.1.tar.gz
-```
+可重现构建把"信任构建者"降为"验证产物"。本项目当前处于分层中间状态：SDK、`airy-flash`、defconfig 与 Rust SBOM 可字节级双跑；RPM、ISO、OCI 通过 SHA-256 清单、GPG 签名与 SLSA 证明锁定"字节出自哪次运行、哪个提交"；但尚无证据表明第三方能从源码重建出相同字节。发布说明必须保持这三层措辞，不能把第 2 层写成第 1 层。下游验证路径：校验 GPG 签名与摘要清单；核对证明中的 `subject` 摘要、`buildId` 与提交；仅对已声明支持双跑的产物主张字节一致性；对 RPM/ISO，把重建结果作为差异分析输入，而不是"不一致即造假"的判据。
 
 ---
 
-## 10. 构建环境确定性
+## 14. 相关文档
 
-### 10.1 构建环境指纹
-
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/build-env-fingerprint.sh
-# 生成构建环境指纹
-
-cat > build-env-fingerprint.json <<EOF
-{
-  "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "source_date_epoch": $SOURCE_DATE_EPOCH,
-  "git_commit": "$(git rev-parse HEAD)",
-  "git_branch": "$(git rev-parse --abbrev-ref HEAD)",
-  "architecture": "$(uname -m)",
-  "kernel": "$(uname -r)",
-  "os": "$(cat /etc/os-release | grep PRETTY_NAME | cut -d= -f2 | tr -d '"')",
-  "gcc": {
-    "version": "$(gcc --version | head -1)",
-    "path": "$(which gcc)"
-  },
-  "ld": {
-    "version": "$(ld --version | head -1)",
-    "path": "$(which ld)"
-  },
-  "ar": {
-    "version": "$(ar --version | head -1)",
-    "path": "$(which ar)"
-  },
-  "rpmbuild": {
-    "version": "$(rpmbuild --version)",
-    "path": "$(which rpmbuild)"
-  },
-  "glibc": "$(ldd --version | head -1)",
-  "binutils": "$(as --version | head -1)",
-  "packages": [
-$(rpm -qa --queryformat '"%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}",\n' | sort | sed '$ s/,$//')
-  ]
-}
-EOF
-
-echo "[fingerprint] Build environment fingerprint: build-env-fingerprint.json"
-sha256sum build-env-fingerprint.json
-```
-
-### 10.2 构建环境锁文件
-
-```json
-{
-  "build_env_lock_version": "1.0.1",
-  "base_image": "ghcr.io/openairymax/build-base:1.0.1",
-  "base_image_digest": "sha256:abcdef1234567890...",
-  "packages": {
-    "gcc": "13.2.1-6.fc39",
-    "binutils": "2.41-37.fc39",
-    "rpmbuild": "4.19-1.fc39",
-    "xorriso": "1.5.6-2.fc39",
-    "qemu-img": "8.2.0-5.fc39",
-    "buildah": "1.33.2-1.fc39"
-  },
-  "environment": {
-    "TZ": "UTC",
-    "LC_ALL": "C",
-    "LANG": "C",
-    "UMASK": "022",
-    "PYTHONHASHSEED": "0"
-  },
-  "kernel": "6.6.0-airy.1",
-  "glibc": "2.38"
-}
-```
-
-### 10.3 构建容器镜像
-
-```dockerfile
-# airymaxos-build/oci/Containerfile.build-base
-# agent-linux 可重现构建基础镜像
-
-FROM registry.fedoraproject.org/fedora:39
-
-# 安装构建依赖（固定版本）
-RUN dnf install -y --setopt=install_weak_deps=False \
-        gcc-13.2.1 \
-        gcc-c++-13.2.1 \
-        binutils-2.41 \
-        rpmbuild-4.19 \
-        rpmdevtools \
-        xorriso-1.5.6 \
-        qemu-img-8.2.0 \
-        libguestfs-tools \
-        buildah-1.33.2 \
-        podman-4.9.0 \
-        skopeo-1.14.0 \
-        diffoscope \
-        python3-devel \
-        python3-pip \
-        python3-wheel \
-        cargo \
-        rustfmt \
-        make \
-        git \
-        findutils \
-        coreutils \
-    && dnf clean all
-
-# 设置确定性环境
-ENV TZ=UTC \
-    LC_ALL=C \
-    LANG=C \
-    PYTHONHASHSEED=0
-
-WORKDIR /build
-
-ENTRYPOINT ["/usr/bin/bash"]
-```
+`190-distribution/README.md`（模块索引）、`01-rpm-packaging.md`（RPM 打包与 spec 约定）、`06-sbom-generation.md`（SBOM 可重复性与复核命令）、`09-release-process.md`（发布物料、epoch 与流水线阶段）、`50-engineering-standards/09-ssot-registry.md`（规则编号与权威来源）；外部参考为 Reproducible Builds 项目、Linux 6.6 `Documentation/kbuild/reproducible-builds.rst` 与 SOURCE_DATE_EPOCH 规范。
 
 ---
 
-## 11. 验证基础设施
-
-### 11.1 可重现构建验证矩阵
-
-```python
-#!/usr/bin/env python3
-# tests-linux/reproducible/verify_matrix.py
-# 可重现构建验证矩阵
-
-import hashlib
-import json
-import subprocess
-import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import List, Optional
-
-
-@dataclass
-class BuildProduct:
-    """构建产物"""
-    name: str
-    path: Path
-    product_type: str  # rpm, iso, qcow2, oci, wheel, crate, tarball
-    architecture: str  # x86_64, aarch64, riscv64
-    expected_sha256: Optional[str] = None
-
-    def compute_sha256(self) -> str:
-        """计算产物 SHA-256"""
-        h = hashlib.sha256()
-        with open(self.path, 'rb') as f:
-            for chunk in iter(lambda: f.read(8192), b''):
-                h.update(chunk)
-        return h.hexdigest()
-
-
-@dataclass
-class VerificationResult:
-    """验证结果"""
-    product: BuildProduct
-    build_a_sha256: str
-    build_b_sha256: str
-    is_reproducible: bool
-    diffoscope_report: Optional[str] = None
-
-
-def verify_product(product: BuildProduct,
-                   build_a_dir: Path,
-                   build_b_dir: Path) -> VerificationResult:
-    """验证单个产物可重现性"""
-    path_a = build_a_dir / product.path.name
-    path_b = build_b_dir / product.path.name
-
-    sha_a = product.__class__(name=product.name, path=path_a,
-                              product_type=product.product_type,
-                              architecture=product.architecture).compute_sha256()
-    sha_b = product.__class__(name=product.name, path=path_b,
-                              product_type=product.product_type,
-                              architecture=product.architecture).compute_sha256()
-
-    is_reproducible = (sha_a == sha_b)
-
-    # 如不可重现，运行 diffoscope
-    diff_report = None
-    if not is_reproducible:
-        try:
-            result = subprocess.run(
-                ['diffoscope', str(path_a), str(path_b)],
-                capture_output=True, text=True, timeout=300)
-            diff_report = result.stdout
-        except (subprocess.TimeoutExpired, FileNotFoundError):
-            diff_report = "diffoscope unavailable or timed out"
-
-    return VerificationResult(
-        product=product,
-        build_a_sha256=sha_a,
-        build_b_sha256=sha_b,
-        is_reproducible=is_reproducible,
-        diffoscope_report=diff_report)
-
-
-def main():
-    """主验证函数"""
-    build_a_dir = Path(sys.argv[1])
-    build_b_dir = Path(sys.argv[2])
-
-    # 验证矩阵
-    products = [
-        BuildProduct("kernel-rpm", Path("airymaxos-kernel-1.0.1-1.x86_64.rpm"),
-                     "rpm", "x86_64"),
-        BuildProduct("services-rpm", Path("airymaxos-services-1.0.1-1.x86_64.rpm"),
-                     "rpm", "x86_64"),
-        BuildProduct("iso-image", Path("airymaxos-1.0.1-x86_64.iso"),
-                     "iso", "x86_64"),
-        BuildProduct("qcow2-image", Path("airymaxos-1.0.1-x86_64.qcow2"),
-                     "qcow2", "x86_64"),
-        BuildProduct("oci-image", Path("agent-base-1.0.1.tar"),
-                     "oci", "x86_64"),
-        BuildProduct("python-wheel", Path("agentrt_sdk-1.0.1-py3-none-any.whl"),
-                     "wheel", "noarch"),
-        BuildProduct("rust-crate", Path("agentrt_sdk-1.0.1.crate"),
-                     "crate", "noarch"),
-        BuildProduct("header-tarball", Path("airymaxos-headers-1.0.1.tar.gz"),
-                     "tarball", "noarch"),
-    ]
-
-    results: List[VerificationResult] = []
-    for product in products:
-        print(f"[verify] Checking {product.name}...")
-        result = verify_product(product, build_a_dir, build_b_dir)
-        status = "✓ REPRODUCIBLE" if result.is_reproducible else "✗ NOT REPRODUCIBLE"
-        print(f"  {status}")
-        print(f"  SHA-A: {result.build_a_sha256}")
-        print(f"  SHA-B: {result.build_b_sha256}")
-        results.append(result)
-
-    # 生成报告
-    report = {
-        "verification_time": subprocess.check_output(
-            ['date', '-u', '+%Y-%m-%dT%H:%M:%SZ']).decode().strip(),
-        "total_products": len(results),
-        "reproducible_count": sum(1 for r in results if r.is_reproducible),
-        "non_reproducible_count": sum(1 for r in results if not r.is_reproducible),
-        "products": [
-            {
-                "name": r.product.name,
-                "type": r.product.product_type,
-                "architecture": r.product.architecture,
-                "sha256_a": r.build_a_sha256,
-                "sha256_b": r.build_b_sha256,
-                "is_reproducible": r.is_reproducible,
-                "has_diffoscope_report": r.diffoscope_report is not None,
-            }
-            for r in results
-        ],
-    }
-
-    report_path = Path("reproducible-verification-report.json")
-    with open(report_path, 'w') as f:
-        json.dump(report, f, indent=2)
-
-    print(f"\n[verify] Report: {report_path}")
-    print(f"[verify] Reproducible: {report['reproducible_count']}/{report['total_products']}")
-
-    # 非零退出码如有不可重现产物
-    if report['non_reproducible_count'] > 0:
-        sys.exit(1)
-
-
-if __name__ == '__main__':
-    main()
-```
-
-### 11.2 CI/CD 可重现构建验证
-
-```yaml
-# .github/workflows/reproducible-build-verify.yml
-name: Reproducible Build Verification
-
-on:
-  push:
-    branches: [main, 'release-*']
-    tags: ['v*']
-  pull_request:
-    branches: [main]
-
-jobs:
-  reproducible-build:
-    name: Reproducible Build (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64, riscv64]
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up build environment
-        run: |
-          export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" >> $GITHUB_ENV
-          echo "TZ=UTC" >> $GITHUB_ENV
-          echo "LC_ALL=C" >> $GITHUB_ENV
-
-      - name: Build A (first build)
-        run: |
-          mkdir -p build-a
-          ./scripts/reproducible-rpm-build.sh . ${{ matrix.arch }}
-          cp -r RPMS/*.rpm build-a/
-
-      - name: Build B (second build, clean environment)
-        run: |
-          # 清理构建缓存确保完全独立
-          make clean || true
-          rm -rf /var/tmp/airymaxos-build.*
-          mkdir -p build-b
-          ./scripts/reproducible-rpm-build.sh . ${{ matrix.arch }}
-          cp -r RPMS/*.rpm build-b/
-
-      - name: Verify reproducibility
-        run: |
-          python3 tests/reproducible/verify_matrix.py build-a build-b
-
-      - name: Upload verification report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: reproducible-report-${{ matrix.arch }}
-          path: |
-            reproducible-verification-report.json
-            reproducible-diff.txt
-            build-manifest.json
-```
-
----
-
-## 12. 数据流图
-
-```mermaid
-graph TD
-    A[git 源码仓库] --> B[构建环境容器]
-    B --> C[设置 SOURCE_DATE_EPOCH]
-    C --> D[确定性编译器标志]
-    D --> E[确定性链接器]
-    E --> F[确定性归档 ar/tar]
-    F --> G[确定性打包 rpmbuild]
-    G --> H[确定性 ISO xorriso]
-    G --> I[确定性 QCOW2 qemu-img]
-    G --> J[确定性 OCI buildah]
-    G --> K[确定性 SDK wheel/crate]
-    
-    H --> L[产物 SHA-256]
-    I --> L
-    J --> L
-    K --> L
-    G --> L
-    
-    L --> M{SHA-256 一致?}
-    M -->|是| N[✓ 可重现构建验证通过]
-    M -->|否| O[diffoscope 分析]
-    O --> P[修复非确定性根源]
-    P --> C
-```
-
----
-
-## 13. 错误处理
-
-### 13.1 错误码定义
-
-| 错误码 | 含义 | 处理方式 |
-|--------|------|----------|
-| `RB-E001` | SOURCE_DATE_EPOCH 未设置 | 从 git commit 自动推断 |
-| `RB-E002` | 编译器版本不匹配 | 锁定至构建环境锁文件版本 |
-| `RB-E003` | 构建依赖版本浮动 | 使用 dnf 锁定版本 |
-| `RB-E004` | 产物 SHA-256 不匹配 | 运行 diffoscope 分析差异 |
-| `RB-E005` | 构建环境指纹不匹配 | 重新创建构建环境容器 |
-
-### 13.2 错误处理流程
-
-```bash
-#!/bin/bash
-# airymaxos-build/scripts/handle-reproducible-error.sh
-
-ERROR_CODE="${1:?Error code required}"
-
-case "$ERROR_CODE" in
-    RB-E001)
-        echo "[ERROR] SOURCE_DATE_EPOCH not set"
-        export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-        echo "[INFO] Auto-set SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
-        ;;
-    RB-E002)
-        echo "[ERROR] Compiler version mismatch"
-        echo "[INFO] Expected: $(jq -r .gcc.version build-env-lock.json)"
-        echo "[INFO] Actual: $(gcc --version | head -1)"
-        echo "[FIX] Rebuild in locked container image"
-        ;;
-    RB-E003)
-        echo "[ERROR] Build dependency version drift"
-        echo "[INFO] Run: dnf install --setopt=install_weak_deps=False"
-        echo "[FIX] Pin dependency versions in spec file"
-        ;;
-    RB-E004)
-        echo "[ERROR] Product SHA-256 mismatch"
-        echo "[INFO] Running diffoscope analysis..."
-        diffoscope "$2" "$3" > reproducible-diff.txt 2>&1
-        echo "[INFO] See reproducible-diff.txt"
-        ;;
-    RB-E005)
-        echo "[ERROR] Build environment fingerprint mismatch"
-        echo "[INFO] Rebuild from locked container image"
-        echo "[FIX] podman pull ghcr.io/openairymax/build-base:1.0.1"
-        ;;
-    *)
-        echo "[ERROR] Unknown error code: $ERROR_CODE"
-        exit 1
-        ;;
-esac
-```
-
----
-
-## 14. 安全考量
-
-### 14.1 供应链安全
-
-可重现构建是供应链安全的核心防线。通过确保任何人都可独立验证二进制产物，消除对构建者的信任依赖：
-
-```bash
-# 供应链验证流程
-# 1. 用户获取官方发布的 SHA-256
-# 2. 用户从源码独立构建
-# 3. 用户对比 SHA-256
-# 4. 如一致，则产物可信
-
-# 官方发布 SHA-256
-cat > airymaxos-1.0.1.sha256 <<EOF
-a1b2c3d4e5f6...  airymaxos-kernel-1.0.1-1.x86_64.rpm
-b2c3d4e5f6a1...  airymaxos-1.0.1-x86_64.iso
-c3d4e5f6a1b2...  airymaxos-1.0.1-x86_64.qcow2
-EOF
-
-# GPG 签名
-gpg --sign airymaxos-1.0.1.sha256
-
-# 用户验证
-gpg --verify airymaxos-1.0.1.sha256.gpg
-sha256sum -c airymaxos-1.0.1.sha256
-```
-
-### 14.2 签名验证
-
-```bash
-#!/bin/bash
-# 签名验证
-
-# 1. 导入官方 GPG 公钥
-gpg --import airymaxos-official-gpg-key.pub
-
-# 2. 验证 SHA-256 文件签名
-if ! gpg --verify airymaxos-1.0.1.sha256.gpg; then
-    echo "[ERROR] GPG signature verification failed"
-    exit 1
-fi
-
-# 3. 验证产物 SHA-256
-if ! sha256sum -c airymaxos-1.0.1.sha256; then
-    echo "[ERROR] SHA-256 verification failed"
-    exit 1
-fi
-
-echo "[OK] All products verified"
-```
-
-### 14.3 构建环境隔离
-
-```bash
-# 在隔离的容器中构建，确保构建环境一致性
-podman run --rm \
-    -v $(pwd):/build:Z \
-    -w /build \
-    ghcr.io/openairymax/build-base:1.0.1 \
-    /build/scripts/reproducible-rpm-build.sh /build x86_64
-```
-
----
-
-## 15. 性能约束
-
-| 指标 | 目标值 | 测量方法 |
-|------|--------|----------|
-| RPM 构建时间 | ≤ 30 分钟 | time + rpmbuild |
-| ISO 构建时间 | ≤ 15 分钟 | time + xorriso |
-| QCOW2 构建时间 | ≤ 20 分钟 | time + qemu-img |
-| 容器镜像构建时间 | ≤ 10 分钟 | time + buildah |
-| 可重现验证时间 | ≤ 5 分钟 | time + verify_matrix.py |
-| 构建环境准备时间 | ≤ 5 分钟 | time + podman pull |
-
----
-
-## 16. IRON-9 v3 同源映射
-
-| 层次 | 内容 | 共享程度 |
-|------|------|----------|
-| [SC] 共享契约层 | 无 | N/A（构建工具链为独立层） |
-| [SS] 语义同源层 | 构建理念同源（确定性优先 + 零信任供应链） | 理念同源，实现独立 |
-| [IND] 完全独立层 | RPM/ISO/QCOW2/OCI/SDK 全部构建工具链 | 完全独立 |
-
----
-
-## 17. SDK 集成
-
-### 17.1 Python SDK
-
-```python
-# airymaxos-sdk-python/airymaxos/reproducible.py
-"""AirymaxOS 可重现构建 SDK"""
-
-import hashlib
-import json
-import subprocess
-from dataclasses import dataclass
-from pathlib import Path
-from typing import List, Optional
-
-
-@dataclass
-class BuildProduct:
-    """构建产物"""
-    name: str
-    path: Path
-    product_type: str
-    architecture: str
-    sha256: Optional[str] = None
-
-    def compute_sha256(self) -> str:
-        """计算 SHA-256"""
-        h = hashlib.sha256()
-        with open(self.path, 'rb') as f:
-            for chunk in iter(lambda: f.read(8192), b''):
-                h.update(chunk)
-        self.sha256 = h.hexdigest()
-        return self.sha256
-
-
-@dataclass
-class BuildManifest:
-    """构建清单"""
-    source_date_epoch: int
-    git_commit: str
-    architecture: str
-    products: List[BuildProduct]
-
-    def to_json(self) -> str:
-        """导出为 JSON"""
-        return json.dumps({
-            "source_date_epoch": self.source_date_epoch,
-            "git_commit": self.git_commit,
-            "architecture": self.architecture,
-            "products": [
-                {
-                    "name": p.name,
-                    "path": str(p.path),
-                    "type": p.product_type,
-                    "architecture": p.architecture,
-                    "sha256": p.sha256,
-                }
-                for p in self.products
-            ],
-        }, indent=2)
-
-
-def verify_reproducibility(manifest_a: BuildManifest,
-                          manifest_b: BuildManifest) -> bool:
-    """验证两个构建清单的可重现性"""
-    if len(manifest_a.products) != len(manifest_b.products):
-        return False
-
-    for a, b in zip(manifest_a.products, manifest_b.products):
-        if a.name != b.name:
-            return False
-        if a.compute_sha256() != b.compute_sha256():
-            return False
-    return True
-```
-
-### 17.2 Rust SDK
-
-```rust
-// airymaxos-sdk-rust/src/reproducible.rs
-//! AirymaxOS 可重现构建 SDK
-
-use sha2::{Sha256, Digest};
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::Path;
-
-/// 构建产物
-#[derive(Debug, Clone)]
-pub struct BuildProduct {
-    pub name: String,
-    pub path: std::path::PathBuf,
-    pub product_type: String,
-    pub architecture: String,
-    pub sha256: Option<String>,
-}
-
-impl BuildProduct {
-    /// 计算产物 SHA-256
-    pub fn compute_sha256(&mut self) -> Result<String, std::io::Error> {
-        let file = File::open(&self.path)?;
-        let mut reader = BufReader::new(file);
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 8192];
-
-        loop {
-            let n = reader.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buffer[..n]);
-        }
-
-        let hash = format!("{:x}", hasher.finalize());
-        self.sha256 = Some(hash.clone());
-        Ok(hash)
-    }
-}
-
-/// 构建清单
-#[derive(Debug)]
-pub struct BuildManifest {
-    pub source_date_epoch: u64,
-    pub git_commit: String,
-    pub architecture: String,
-    pub products: Vec<BuildProduct>,
-}
-
-impl BuildManifest {
-    /// 验证两个清单的可重现性
-    pub fn verify_reproducibility(&self, other: &BuildManifest) -> bool {
-        if self.products.len() != other.products.len() {
-            return false;
-        }
-
-        for (a, b) in self.products.iter().zip(&other.products) {
-            if a.name != b.name {
-                return false;
-            }
-            let mut a = a.clone();
-            let mut b = b.clone();
-            if a.compute_sha256().ok() != b.compute_sha256().ok() {
-                return false;
-            }
-        }
-        true
-    }
-}
-```
-
----
-
-## 18. 使用示例
-
-### 18.1 完整可重现构建流程
-
-```bash
-# 1. 准备源码
-git clone https://github.com/OpenAirymax/agent-linux.git
-cd agent-linux
-
-# 2. 设置构建环境
-source /etc/agentrt/build/env.sh
-
-# 3. 构建所有产物
-./scripts/reproducible-rpm-build.sh . x86_64
-./scripts/reproducible-iso-build.sh ./rootfs airymaxos-1.0.1-x86_64.iso
-./scripts/reproducible-qcow2-build.sh ./rootfs airymaxos-1.0.1-x86_64.qcow2 10G
-./scripts/reproducible-container-build.sh Containerfile.agent-base agent-base:1.0.1
-
-# 4. 验证可重现性
-# 第一次构建
-mkdir -p build-a && cp *.rpm *.iso *.qcow2 build-a/
-
-# 清理后第二次构建
-make clean
-mkdir -p build-b && cp *.rpm *.iso *.qcow2 build-b/
-
-# 对比
-python3 tests/reproducible/verify_matrix.py build-a build-b
-```
-
-### 18.2 agentctl 命令
-
-```bash
-# 验证已安装系统的可重现性
-agentctl reproducible verify \
-    --product airymaxos-kernel-1.0.1-1.x86_64.rpm \
-    --source ./agent-linux
-
-# 对比两个构建环境
-agentctl reproducible compare \
-    --env-a build-env-fingerprint-a.json \
-    --env-b build-env-fingerprint-b.json
-
-# 生成构建清单
-agentctl reproducible manifest \
-    --output build-manifest.json \
-    --products "airymaxos-kernel-*.rpm,airymaxos-1.0.1-*.iso"
-```
-
----
-
-## 19. 测试策略
-
-### 19.1 单元测试
-
-- SOURCE_DATE_EPOCH 传播测试
-- 编译器确定性标志测试
-- 归档工具确定性测试
-
-### 19.2 集成测试
-
-- RPM 完整构建可重现性测试
-- ISO 完整构建可重现性测试
-- QCOW2 完整构建可重现性测试
-- 容器镜像完整构建可重现性测试
-
-### 19.3 回归测试
-
-- 构建环境变更检测
-- 编译器版本变更检测
-- 依赖版本变更检测
-
-### 19.4 混沌测试
-
-- 不同构建机器验证
-- 不同时区验证
-- 不同 locale 验证
-- 不同用户验证
-
----
-
-## 20. 合规声明
-
-本设计严格遵守以下规范：
-
-- **Reproducible Builds 项目规范**：完全遵循 SOURCE_DATE_EPOCH 标准
-- **Linux 6.6 内核基线**：使用 GCC/Clang 原生 SOURCE_DATE_EPOCH 支持
-- **RPM 打包规范**：遵循 RPM 可重现构建最佳实践
-- **OCI 镜像规范**：遵循 OCI 镜像可重现构建最佳实践
-- **IRON-9 v3**：[IND] 完全独立层，构建工具链为 agent-linux 专属
-- **E-7 文档即代码**：本文档与代码同步演进
-- **A-4 完美主义**：追求位级可重现，不接受"近似可重现"
-
----
-
-## 21. 相关文档
-
-- `190-distribution/README.md`（发行版管理主索引）
-- `190-distribution/01-rpm-packaging.md`（RPM 打包规范）
-- `190-distribution/02-dnf-repo-design.md`（dnf 仓库设计）
-- `190-distribution/03-installer-design.md`（安装器设计）
-- `190-distribution/04-update-mechanism.md`（更新机制）
-- `50-engineering-standards/05-development-process.md`（开发流程规范）
-- `50-engineering-standards/08-compliance-checklist.md`（合规检查清单）
-
----
-
-## 22. 参考材料
-
-- Reproducible Builds 项目（https://reproducible-builds.org/）
-- Linux 6.6 `Documentation/kbuild/reproducible-builds.rst`
-- RPM 可重现构建指南
-- OCI 镜像规范
-- diffoscope 工具
-- SOURCE_DATE_EPOCH 规范
-
----
-
-> **文档结束** | 190 模块 5/5 文档全部完成（100%）
+> **文档结束** | v1.0.2 | 190 模块 5/5 文档全部完成（100%）
