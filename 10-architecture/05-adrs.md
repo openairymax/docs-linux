@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # agent-linux 架构决策记录（ADR）
 
 > **文档定位**：agent-linux（AirymaxOS）架构决策记录（Architecture Decision Records）\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-31\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **决策者**：OpenAirymax 工程规范委员会
 
@@ -1311,7 +1311,7 @@ ALK-6.6 = vanilla 6.6.149 (IRON-7 基线)
 3. **IRON-7 不变**：复用 openEuler 硬件适配层不改变 vanilla 6.6.149 为唯一核心基线的事实——openeuler_defconfig 中触及核心子系统的 CONFIG 由 `configs/defconfig-agent` 覆盖回 vanilla 默认值。
 4. **企业级验证**：openEuler 24.03 LTS 已完成企业级硬件兼容性验证，复用其适配层可节省数万人年的硬件适配成本。
 5. **GPL-2.0 兼容**：openEuler 与 Linux 内核同为 GPL-2.0，许可证完全兼容，合规要求明确（版权保留/变更标注/源码公开/DCO 认证）。
-6. **构建链复用**：可同步复用 openEuler 构建体系（airy-kernel.spec / meta-airymax / custom/cfg_airymax / ks-airymax.cfg），不 fork 任何工具代码，仅通过配置覆盖实现定制。
+6. **构建链复用**：可同步复用 openEuler 构建体系（内核配方 `distro/specs/kernel/airymaxos-kernel.spec`、系统配方 `distro/specs/airymaxos-system.spec`、内核配置 `kernel/arch/*/configs/airy_defconfig`、安装配方 `distro/kickstart/airymaxos-*.ks`），不 fork 任何工具代码，仅通过配置覆盖实现定制。
 
 ### 影响
 
@@ -1510,9 +1510,8 @@ graph LR
 | 0.1.1 | 2026-07-06 | 初始版本（含 ADR-001\~010 共 10 个架构决策记录）                                          |
 | 0.2.5 | 2026-07-09 | 新增 ADR-011\~014（共 14 个架构决策记录）：7 层架构模型范围界定、微内核化改造技术路线、版本基线锁定战略、微内核设计思想来源单一化 |
 | 0.3.0 | 2026-07-19 | ADR-013 重写为调度框架决策（sched\_tac，非 sched\_ext），修正"Linux 6.6 已验证 sched\_ext"事实错误；版本基线锁定战略调整至 ADR-016；新增 ADR-015（已撤销——定位调整方向错误）；ADR-002 标题与内容 sched\_ext → sched\_tac；IRON-9 v3 四层模型汇总（三层 → 四层，6 头文件 → 10 头文件，补全 \[DSL] 降级生存层） |
-| 1.0.1 | 2027-XX-XX | 首个开发版本（与代码实现同步验证）                                                          |
-| v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 | v1.0.1 | 2026-07-31 | 新增 ADR-018（openEuler 硬件驱动复用 LAYER 决策，vanilla 6.6.149 + openEuler 硬件适配层正交叠加） |
+| v1.0.2 | 2026-12-10 | ADR-018 构建链复用条目改登记源码树现存配方路径，删除未落地文件名 |
 
 ***
 
