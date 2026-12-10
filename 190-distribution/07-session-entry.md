@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 会话入口与模式切换
 > **文档定位**：agent-linux（AirymaxOS）发行版管理——引导期会话选择、运行期 TUI ↔ GUI 双向切换与注销回退的工程设计\
-> **文档版本**：v1.0.4\
-> **最后更新**： 2026-11-25\
+> **文档版本**：v1.0.5\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[190-distribution README](README.md)\
 > **同源映射**：[20-modules/07-system.md](../20-modules/07-system.md) 会话入口、[20-modules/02-services.md](../20-modules/02-services.md) 单元归属\
 > **核心约束**：会话状态只有一处事实源；切换只由 root 的 oneshot 单元执行；任何失败都必须回到可用会话\
@@ -116,10 +116,15 @@ reason=<…>`，取值如下：
 | `timeout` | 窗口到期，取默认值 |
 | `no-tty` / `no-termios` / `no-raw` / `poll` | 拿不到可交互终端，回落默认值 |
 
-进入倒计时等待前，选择器先落一行 `AIRYMAX-SESSION-PICK wait=<秒>`（stderr，串口
-可见）。自动化注入按键以它为起点：早于用户态送达的按键会停在固件菜单里打断倒计时，
-整机静默停滞且串口没有内核日志。就绪行把「谁在等、等多久」变成可判定事实，也是
-「在等按键」与「真卡死」的分界。
+进入倒计时等待前，选择器先落一行 `AIRYMAX-SESSION-PICK wait=<秒>`，走两条通道：
+`eprintln!` 进 journal（单元 `StandardError=journal`），同时直接写串口设备
+（x86_64/riscv64 为 `/dev/ttyS0`，aarch64 为 `/dev/ttyAMA0`，可用 `AIRY_CON_SERIAL`
+覆盖；末位 `console=` 不是串口时再补写 `/dev/console`）。只写 journal 不够：
+`console=` 列表的末位决定 `/dev/console` 指向，`console=ttyS0 console=tty0`
+会让结论只出现在 tty0。结论行 `AIRYMAX-SESSION choice=…` 同样双写。自动化注入按键以
+就绪行为起点：早于用户态送达的按键会停在固件菜单里打断倒计时，整机静默停滞且串口
+没有内核日志。就绪行把「谁在等、等多久」变成可判定事实，也是「在等按键」与
+「真卡死」的分界。
 
 无键盘判据取 `/sys/class/input/input*/capabilities/key` 位图中的 KEY_A，与验收侧
 同一口径：电源键、休眠键不构成键盘。输入类读不到时照常等待——判不了有没有
