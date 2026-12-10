@@ -2,11 +2,13 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）更新机制设计详细规范
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）内核热更新、原子更新与回滚机制详细设计\
-> **文档版本**：v1.0.2\
-> **最后更新**： 2026-10-29\
+> **文档版本**：v1.0.3\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0
+
+> **实装状态（0.0.5）**：本文是目标设计，未随 0.0.5 交付。0.0.5 的实际更新路径是 `dnf upgrade`（上游 openEuler 仓库 + 自建包），`kernel/arch/*/configs/airy_defconfig` 未启用 `CONFIG_LIVEPATCH`，`distro/ostree/` 只有 treefile 与 compose 说明、无 compose 产物。§1.1 的三项目标、§3 的 livepatch、§4 的 rpm-ostree 与 §6 的回滚均为**规划态**；0.0.x 的实际更新边界见 §2.1。
 
 ---
 
