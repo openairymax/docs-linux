@@ -2,13 +2,17 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 上游追踪策略
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）兼容性体系核心子文档，定义追踪 Linux 6.6 上游 stable 补丁、merge window 策略与 CVE backport 流程\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-31\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **同源映射**：Linux 6.6 LTS 内核维护流程（IRON-9 v3 [IND] 完全独立层，上游追踪为 agent-linux 专属策略）\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
 > **IRON-9 v3 层次**：[IND] 完全独立层（上游追踪为 agent-linux 作为 OS 发行版的专属维护策略）
+
+> **路径口径（0.0.5）**：本文示例中的 `scripts/upstream/*.sh`、`scripts/test/*.sh`
+> 是设计期脚本名，源码树没有 `scripts/` 目录。截至 0.0.5，稳定分支补丁筛选、
+> CVE 核对与回移由维护者按本章流程手工执行并留痕；脚本化工具随 0.1.x 落地。
 
 ---
 
@@ -659,5 +663,5 @@ agent-linux 采用以下版本号格式：
 
 ---
 
-> **文档结束** | agent-linux（AirymaxOS）上游追踪策略 v1.0.1
+> **文档结束** | agent-linux（AirymaxOS）上游追踪策略 v1.0.2
 > 遵循 IRON-9 v3 [IND] 完全独立层（上游追踪为 agent-linux 专属维护策略）

@@ -616,7 +616,7 @@ SoC 设备的完整资源托管链跨越内核/用户态：内核 `devm_` 资源
 
 - **同步性**：与 Linux 6.6 内核基线 `drivers/base/platform.c` 同步——上游 platform_bus_type 字段或 `platform_match` 优先级变更时本文档需在下一个版本周期内更新
 - **规则编号稳定性**：`OS-DRV-020`~`OS-DRV-035`、`OS-STD-020`~`OS-STD-023`、`OS-KER-150`~`OS-KER-151` 编号一旦分配不再变更
-- **同源验证**：每次发布前通过 `scripts/check-platform-driver-sync.sh` 验证文档中 API 语义与 Linux 6.6 头文件一致
+- **同源验证**：每次发布前核对文档中 API 语义与 Linux 6.6 头文件一致；`scripts/check-platform-driver-sync.sh` 属规划态（未实装），当前由人工核对。
 - **原则映射完整性**：五维原则映射章节覆盖全部 24 条原则
 
 ### 12.2 一致性检查清单

@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）测试体系设计
 > **文档定位**：agent-linux（AirymaxOS）测试工程体系主索引（KUnit + kselftest + 集成测试 + CI 流水线）\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[AirymaxOS 总览](../README.md)\
 > **同源映射**：agentrt 7 层自动化验证 + Linux 6.6 测试框架（KUnit/kselftest/动态分析）\
 > **理论根基**：Linux 内核测试体系 + Airymax E-8 可测试性 + A-4 完美主义 + SSoT v2 CI 强制校验
@@ -155,6 +155,7 @@ agent-linux v1.0 测试体系在内核调度、IPC 传输、安全钩子、内�
 |------|------|------|
 | 0.1.1 | 2026-07-13 | 初始版本，README + 01 + 02 文档奠基，确立 KUnit/kselftest 核心机制 |
 | v1.0 | 2026-07-17 | 升级为 v1.0：新增sched_tac / IORING_OP_URING_CMD / 纯 C LSM / alloc_pages + mmap / IRON-9 v3 四层模型五大技术选型声明（测试体系作为验证守护者）；新增 Airymax Unify Design 映射（sched_tac 调度测试 + IPC 零拷贝测试 + [SC] 逐字节校验为核心）；文档索引对齐实际目录文件 |
+| v1.0.2 | 2026-12-10 | §8.3 git bisect 脚本与 §10.4 kpatch 回滚标注规划态；补记 0.0.5 内核未启用 `CONFIG_LIVEPATCH` |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 
 ---
@@ -251,7 +252,7 @@ jobs:
 
 ### 8.3 git bisect 自动化
 
-`scripts/airy_bisect.sh` 自动定位引入回归的 commit：
+`scripts/airy_bisect.sh` 自动定位引入回归的 commit（规划态，未实装）：
 
 ```bash
 #!/bin/bash
@@ -512,7 +513,7 @@ TEST_F(airy_livepatch_compat, cap_integrity_after_patch) {
 
 ### 10.4 失败回滚
 
-kpatch 回滚机制：
+kpatch 回滚机制（规划态：0.0.5 内核未启用 `CONFIG_LIVEPATCH`，本节随 0.1.x 原子更新落地）：
 
 ```bash
 #!/bin/bash
@@ -779,4 +780,4 @@ airy-chaos-report --input /var/log/airy/chaos/airy_chaos_20260718.json
 
 ---
 
-> **文档结束** | agent-linux 测试体系设计 v1.0.1 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 测试体系设计 v1.0.2 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

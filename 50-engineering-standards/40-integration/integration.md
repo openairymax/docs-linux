@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux 集成标准合集
 > **文档定位**：合并与 agentrt 的集成规范、生态伙伴计划、Manager 模块配置集成标准、标准参与与技术方案贡献四部分内容，作为 agent-linux（AirymaxOS）集成标准的完整参考。理论根基：IRON-9 v3 工程铁律、五维正交24原则、体系并行论。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux（AirymaxOS）工程标准规范](README.md)\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
 > **SSoT 依赖声明**：本文件规则编号权威为 09-ssot-registry.md §3
@@ -530,7 +530,7 @@ agent-linux（AirymaxOS）对 agentrt 提供以下 ABI 兼容性保证：
 | abi-compliance-checker | ABI 兼容性检查 | 每次发布 |
 | abi-dumper | ABI 导出 | 每次构建 |
 | libabigail | ABI 差异分析 | 每次 PR |
-| scripts/check_abi.sh | 自动化 ABI 检查 | 每次 PR |
+| `tools/abi-check` + `ci/gates/release-abi.sh` | 自动化 ABI 检查（0.0.5 实装） | 每次发布 |
 
 ---
 
@@ -830,8 +830,8 @@ graph LR
 | 版本 | 日期 | 变更 |
 |------|------|------|
 | 0.1.1 | 2026-07-07 | 初始版本（集成架构总览 + 12 个 [SC] 共享头文件 + 5 个 [SS] 语义域 + ABI 兼容性 + 版本对齐 + 5 层集成测试 + 性能基准 + Mermaid 数据流图） |
-| 1.0.1 | 2027-XX-XX | 首个开发版本（与代码实现同步验证） |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
+| v1.0.2 | 2026-12-10 | §4.3 ABI 验证工具改为 0.0.5 实装的 `tools/abi-check` + `ci/gates/release-abi.sh`；删除未发布的未来版本行 |
 
 ---
 

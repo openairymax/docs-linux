@@ -2,12 +2,12 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）静态分析
 > **文档定位**：agent-linux（AirymaxOS）测试工程体系第 5 卷——编译时静态分析（Static Analysis）。本卷规定 Sparse（内核静态分析工具）、Smatch（语义匹配）、Coccinelle（语义补丁检测）、Clang Static Analyzer、Coverity 扫描集成、checkpatch.pl 扩展、[SC] 头文件编译器无关性检查（`check-uapi-compiler-agnostic.sh`）的启用模型、规则配置与 `kernel-verify` workflow 集成。\
-> **文档版本**：v1.1.0\
-> **最后更新**： 2026-10-19\
+> **文档版本**：v1.1.1\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[80-testing README](README.md)\
 > **同源映射**：agentrt 7 层验证 L5（静态分析）+ Linux 6.6 内核基线 `scripts/sparse/`、`scripts/coccinelle/`、`scripts/checkpatch.pl`\
 > **理论根基**：Linux 6.6 内核基线静态分析思想 + Airymax 五维正交 24 原则（E-8 可测试性 / S-1 反馈闭环 / A-4 完美主义）\
-> **核心约束**：IRON-9 v3 [SC] 共享契约层——`check-uapi-compiler-agnostic.sh` 强制校验 12 个 [SC] 头文件编译器无关性，禁止使用 GCC/Clang 专属扩展。
+> **核心约束**：IRON-9 v3 [SC] 共享契约层——12 个 [SC] 头文件由 `ci/gates/kernel-uapi.sh` 做集合与 sha256 双重冻结，禁止使用 GCC/Clang 专属扩展。
 
 ---
 
@@ -474,6 +474,12 @@ LC_ALL=C perl kernel/scripts/airy_checkpatch_ext.pl --quiet      # 仅违规项
 
 ## 8. [SC] 头文件编译器无关性检查
 
+> **0.0.5 实装口径**：`scripts/check-uapi-compiler-agnostic.sh` 是设计期目标脚本，
+> 当前源码树无 `scripts/` 目录。已实装的是 `ci/gates/kernel-uapi.sh`（集合与
+> sha256 双重冻结，`--check` 只读）与 `ci/gates/c-verify.sh`（用户态 C 模块真实
+> 编译）；五编译器／TCC 矩阵与扩展词法扫描为规划态，本节 §8.2 的脚本与 §9.1 的
+> workflow 片段按目标形态保留。
+
 ### 8.1 检查目标
 
 IRON-9 v3 [SC] 共享契约层的 12 个头文件（`error.h` / `log_types.h` / `ipc.h` / `sched.h` / `memory_types.h` / `security_types.h` / `cognition_types.h` / `syscalls.h` / `syscall_gen.h` / `uapi_compat.h` / `lsm_types.h` / `bpf_struct_ops.h`）必须**编译器无关**——即用 GCC、Clang、TinyCC（TCC）等任意 C 编译器均能编译通过，且语义一致。这保证 [SC] 头文件可在 agentrt（用户态）与 agent-linux（内核态）之间无障碍共享。
@@ -631,18 +637,13 @@ jobs:
           make coccicheck MODE=report \
             COCCI=scripts/coccinelle/airy/airy_ipc_ring_lock.cocci
 
-  uapi-compiler-agnostic:
+  uapi-freeze:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install compilers
-        run: |
-          sudo apt-get install -y gcc clang
-          # TCC 需要从源码安装
-          git clone https://github.com/TinyCC/tinycc.git /tmp/tcc
-          cd /tmp/tcc && ./configure && make && sudo make install
-      - name: Run check-uapi-compiler-agnostic.sh
-        run: scripts/check-uapi-compiler-agnostic.sh
+      - name: Verify UAPI byte freeze
+        run: ci/gates/kernel-uapi.sh --check
+      # 规划态：五编译器（GCC/Clang/TCC）矩阵未进流水线，启用时在下方追加编译步骤
 
   smatch:
     runs-on: ubuntu-24.04
@@ -761,9 +762,10 @@ CI 必须同时启用两者，静态分析阻断 PR，动态分析阻断 nightly
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.1.1 | 2026-12-10 | 第 8 节增「0.0.5 实装口径」：UAPI 冻结改指 `ci/gates/kernel-uapi.sh`，五编译器矩阵与扩展扫描标注规划态；§9.1 的 `uapi-compiler-agnostic` 作业改为 `uapi-freeze` 真实门禁 |
 | v1.0.1 | 2026-07-18 | 初始版本：定义 6 大静态分析工具（Sparse/Smatch/Coccinelle/Clang Static Analyzer/Coverity/checkpatch.pl）的启用模型；新增 `airy_checkpatch_ext.pl` 扩展规则 10 项；新增 `check-uapi-compiler-agnostic.sh` [SC] 头文件编译器无关性校验；定义 `kernel-verify` workflow 静态分析阶段 |
 | v1.1.0 | 2026-10-19 | §7.2 与内核引擎实际实现对齐：规则集 001~011、默认扫描落点、分析语义、CLI 与退出码契约；全文路径校正至实际工程落点；删除与引擎不一致的伪代码；集成测试 32 用例 |
 
 ---
 
-> **文档结束** | agent-linux 测试工程体系 v1.0.1 第 5 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 测试工程体系 v1.1.1 第 5 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

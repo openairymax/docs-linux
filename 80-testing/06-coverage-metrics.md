@@ -2,12 +2,12 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）覆盖率度量
 > **文档定位**：agent-linux（AirymaxOS）测试工程体系第 6 卷——代码覆盖率度量（Coverage Metrics）。本卷规定覆盖率度量体系（行/分支/函数覆盖率）、CI 覆盖率门槛（kernel ≥90%、security ≥95%、ipc ≥90%）、覆盖率工具链（gcov + lcov + genhtml）、nightly workflow 生成覆盖率报告、Codecov 趋势追踪，以及 agent-linux 专属 Agent 行为路径覆盖率。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[80-testing README](README.md)\
 > **同源映射**：agentrt 7 层验证 L6（覆盖度量）+ Linux 6.6 内核基线 `gcov`、`KCOV`、`lib/Makefile`\
 > **理论根基**：Linux 6.6 内核基线覆盖率思想 + Airymax 五维正交 24 原则（E-8 可测试性 / S-1 反馈闭环 / A-4 完美主义）\
-> **核心约束**：覆盖率门槛是不可妥协的工程基线——CI 在 PR 阶段强制校验，任一模块覆盖率跌破门槛即阻断合入。
+> **核心约束**：覆盖率门槛是不可妥协的工程基线；0.0.5 尚未把覆盖率门槛接入 CI（见 §3 实装口径），当前 CI 强制的质量度量是重复率与圈复杂度。
 
 ---
 
@@ -151,9 +151,14 @@ agent-linux 集成 Codecov 服务，每次 PR 自动上传覆盖率数据，趋�
 
 ## 3. CI 覆盖率门槛
 
+> **0.0.5 实装口径**：本章的门槛表是设计目标。`scripts/airy_coverage_thresholds.json`、
+> `scripts/airy_coverage_gate.sh`、`scripts/airy_coverage_trend.py` 与 `tools/testing/`
+> 下的覆盖率脚本在 0.0.5 源码树中均不存在，覆盖率门槛未进流水线；已实装的度量
+> 只有 `ci/checks/quality_metrics.py`（重复率与圈复杂度）。本章脚本按目标形态保留。
+
 ### 3.1 `airy_coverage_thresholds` 模块门槛配置
 
-agent-linux 按模块定义覆盖率门槛，配置文件位于 `scripts/airy_coverage_thresholds.json`：
+agent-linux 按模块定义覆盖率门槛，配置文件位于 `scripts/airy_coverage_thresholds.json`（规划态）：
 
 ```json
 {
@@ -263,7 +268,7 @@ agent-linux 按模块定义覆盖率门槛，配置文件位于 `scripts/airy_co
 
 **OS-STD-091**：门槛等级升级路径——PR 引入新代码时，新代码的覆盖率必须达到所属模块门槛 + 5%（如 `ipc/` 新代码须达 95% 行覆盖），防止新代码拉低整体覆盖率。
 
-### 3.3 `airy_coverage_gate` CI 门槛校验脚本
+### 3.3 `airy_coverage_gate` CI 门槛校验脚本（规划态）
 
 ```bash
 #!/bin/bash
@@ -754,6 +759,7 @@ int airy_coverage_agent_path_illegal_count(void)
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.0.2 | 2026-12-10 | §3 增「0.0.5 实装口径」：覆盖率门槛与 `scripts/airy_coverage_*` 全部标注规划态，实际度量仅为 `ci/checks/quality_metrics.py` |
 | v1.0.1 | 2026-07-18 | 初始版本：定义覆盖率度量体系（行/分支/函数覆盖率）；定义 4 级 CI 门槛（kernel ≥90%、security ≥95%、ipc ≥90%、关键路径 100%）；定义 gcov + lcov + genhtml 工具链与 Codecov 集成；新增 agent-linux 专属 Agent 行为路径覆盖率（合法路径 ≥90%、非法路径 = 0%） |
 
 ---
@@ -918,4 +924,4 @@ performance:
 
 ---
 
-> **文档结束** | agent-linux 测试工程体系 v1.0.1 第 6 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 测试工程体系 v1.0.2 第 6 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

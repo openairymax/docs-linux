@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）Agent 行为契约测试
 > **文档定位**：agent-linux（AirymaxOS）测试工程体系第 8 卷——Agent 行为契约测试（Agent Contract Testing）。本卷是 agent-linux 专属 L8 层测试，规定 Agent 8 态生命周期状态机契约、Token 预算契约、记忆配额契约、CoreLoopThree 三阶段认知循环时序契约、与 cogn_d / mem_d daemon 的契约测试框架。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[80-testing README](README.md)\
 > **同源映射**：agentrt 7 层验证 L8（Agent 契约测试，agent-linux 专属）+ Linux 6.6 内核基线 KUnit / kselftest 载体\
 > **理论根基**：Airymax 五维正交 24 原则（E-8 可测试性 / A-4 完美主义 / S-1 反馈闭环 / IRON-9 v3 [IND] 独立实现层）\
@@ -754,6 +754,12 @@ TEST_F(airy_daemon_contract, macro_d_recycles_within_1s) {
 
 ## 8. CI 集成
 
+> **0.0.5 实装口径**：本章的 `ci-agent-contract.yml`、`scripts/airy_contract_coverage.py`、
+> `kernel/airymaxos/contract/` 与 `tools/testing/selftests/airy_agent_contract/` 均未进
+> 源码树，17 条 Agent 契约测试属规划态。0.0.5 已实装的是 `ci/checks/contract_conform.py`
+> （TUI 契约册 `system/contracts/` ↔ 代码投影逐项相等），与本卷的 Agent 状态机契约不同源，
+> 不能互相替代。
+
 ### 8.1 `ci-agent-contract` workflow
 
 ```yaml
@@ -847,7 +853,7 @@ agent_contract_violation: agent=1234 contract=14 (cogn_d_loop_timeout) state=STO
 
 ### 9.1 契约注册表
 
-agent-linux 维护一个全局契约注册表 `scripts/airy_agent_contracts.json`：
+agent-linux 维护一个全局契约注册表 `scripts/airy_agent_contracts.json`（规划态，未实装）：
 
 ```json
 {
@@ -950,6 +956,7 @@ agent-linux 维护一个全局契约注册表 `scripts/airy_agent_contracts.json
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.0.2 | 2026-12-10 | §8 增「0.0.5 实装口径」：17 条契约测试、`airy_agent_contracts.json`、覆盖率脚本与 workflow 均标注规划态，并说明 `contract_conform.py` 不同源不可替代 |
 | v1.0.1 | 2026-07-18 | 初始版本：定义 17 条 Agent 行为契约（状态机 1-7 / Token 8-9 / 记忆 10-11 / CoreLoopThree 12-13 / daemon 14-17）；定义 KUnit + kselftest 双层契约测试框架；新增 `airy_agent_contract_violation` tracepoint 实时检测（**规划，未实现**）；定义 `ci-agent-contract` workflow 与契约注册表 |
 
 ---
@@ -1163,4 +1170,4 @@ if any(not r["slo_met"] or r["consistency_failures"] for r in results.values()):
 
 ---
 
-> **文档结束** | agent-linux 测试工程体系 v1.0.1 第 8 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 测试工程体系 v1.0.2 第 8 卷 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

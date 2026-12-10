@@ -780,7 +780,7 @@ Agent 设备的 probe/remove 与内核 uevent 形成异步协作：daemon 侧完
 
 - **同步性**：与 Linux 6.6 内核基线 `drivers/base/` 同步——上游 driver model API 变更时本文档需在下一个版本周期内更新
 - **规则编号稳定性**：`OS-DRV-XXX`/`OS-STD-XXX`/`OS-KER-XXX` 编号一旦分配不再变更，废弃规则标记 `DEPRECATED` 但保留编号
-- **同源验证**：每次发布前通过 `scripts/check-driver-model-sync.sh` 验证文档中 API 语义与 Linux 6.6 头文件一致
+- **同源验证**：每次发布前核对文档中 API 语义与 Linux 6.6 头文件一致；`scripts/check-driver-model-sync.sh` 属规划态（未实装），当前由人工核对。
 - **原则映射完整性**：五维原则映射章节必须覆盖 24 条原则
 
 ### 11.2 一致性检查清单

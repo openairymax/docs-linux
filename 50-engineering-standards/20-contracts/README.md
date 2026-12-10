@@ -2,7 +2,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux OS 层契约规范总览
 > **文档定位**：agent-linux（AirymaxOS）OS 层契约规范体系的入口与索引\
-> **文档版本**：v1.0.2\
+> **文档版本**：v1.0.3\
 > **最后更新**： 2026-12-10\
 > **上级文档**：[工程标准规范手册](../00-engineering-standards-handbook.md)\
 > **编号权威**：[09-ssot-registry.md §3](../09-ssot-registry.md)\
@@ -301,13 +301,18 @@ agent-linux OS 层契约的治理遵循"分层负责、架构仲裁"模型：
 
 每个契约文档发布前必须通过以下质量门禁：
 
+**0.0.5 实装边界**：链接有效性由 `ci/checks/docs_links.py` 实装（相对链接悬空判负）。
+其余四项未实装；`ci/checks/contract_conform.py` 校验的是契约册 ↔ 代码投影逐项相等，
+不是「契约文档 ↔ C 头文件」对齐，不能替代本表。`scripts/` 下三项与 `markdownlint`／
+`mermaid-cli` 外部工具均属规划态。
+
 | 门禁 | 检查项 | 工具 | 阈值 |
 |------|--------|------|------|
-| 格式校验 | Markdown 格式、Mermaid 图表语法 | `markdownlint` + `mermaid-cli` | 0 错误 |
-| 术语一致性 | 禁止词扫描、术语表对照 | `scripts/check_terminology.sh` | 0 违禁词 |
-| 链接有效性 | 内部链接、外部引用 | `markdown-link-check` | 0 死链 |
-| 版本标记 | `@since` / `@deprecated` 完整性 | `scripts/check_version_tags.sh` | 100% 覆盖 |
-| 头文件对齐 | 契约文档与 C 头文件一致性 | `scripts/check_header_contract_align.sh` | 100% 对齐 |
+| 格式校验 | Markdown 格式、Mermaid 图表语法 | `markdownlint` + `mermaid-cli`（规划态） | 0 错误 |
+| 术语一致性 | 禁止词扫描、术语表对照 | `scripts/check_terminology.sh`（规划态） | 0 违禁词 |
+| 链接有效性 | 内部链接、外部引用 | `ci/checks/docs_links.py` | 0 死链 |
+| 版本标记 | `@since` / `@deprecated` 完整性 | `scripts/check_version_tags.sh`（规划态） | 100% 覆盖 |
+| 头文件对齐 | 契约文档与 C 头文件一致性 | `scripts/check_header_contract_align.sh`（规划态） | 100% 对齐 |
 
 ### 8.3 契约冲突解决
 
@@ -413,6 +418,7 @@ flowchart TD
 | 1.0.1 | 2027-XX-XX | 首个开发版本（契约实现与代码同步验证） |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 | v1.0.2 | 2026-12-10 | §5.3 兼容性测试按 0.0.5 实况标注规划态，补记实际判定器 contract_conform.py 与 kernel-uapi.sh |
+| v1.0.3 | 2026-12-10 | §8.2 契约文档质量门禁补「0.0.5 实装边界」：链接有效性改指 `ci/checks/docs_links.py`，其余四项标注规划态并说明 contract_conform.py 不替代头文件对齐 |
 
 ---
 

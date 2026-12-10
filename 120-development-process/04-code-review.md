@@ -2,12 +2,12 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）代码审查标准
 > **文档定位**：agent-linux（AirymaxOS）120-development-process 模块第 4 卷——代码审查标准。本文档详述代码审查清单、内核代码规范、[SC] 头文件审查、安全代码形式化审查、Agent 契约一致性校验、审查工具链与审查 SLA，是 Pull Request 流程（03 卷）在审查维度的展开。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[120-development-process README](README.md)\
 > **同源映射**：agentrt 代码审查标准 + Linux 6.6 内核 `submitting-patches.rst` §4-6（审查清单与编码规范）\
 > **理论根基**：Linux 6.6 内核基线 + Airymax S-4 涌现性管理 + K-2 接口契约化 + SSoT v2 单一权威源\
-> **核心约束**：内核代码必须通过 `checkpatch.pl` 零 error/warning；[SC] 头文件必须通过 `check-uapi-compiler-agnostic.sh`；纯 C LSM 必须通过形式化审查
+> **核心约束**：内核代码必须通过 `checkpatch.pl` 零 error/warning；[SC] 头文件必须通过 UAPI 字节冻结（`ci/gates/kernel-uapi.sh`）；纯 C LSM 必须通过形式化审查
 
 ---
 
@@ -144,9 +144,20 @@ flowchart TD
 
 [SC] 头文件是 IRON-9 v3 四层模型中的共享契约层，agentrt 与 agent-linux 双端必须逐字节一致。[SC] 头文件审查标准比普通头文件更严格。
 
+> **0.0.5 实装口径**：本节的 `scripts/` 脚本名是设计期目标产物。当前源码树没有
+> `scripts/` 目录，三条判据的实际执行者如下，未列出的部分按规划态对待。
+>
+> | 判据 | 0.0.5 实际执行者 | 覆盖边界 |
+> |------|------------------|----------|
+> | 字节级一致 | `ci/gates/kernel-uapi.sh` + `ci/checks/abi_snapshot.py` | 已实装：`kernel/include/uapi/linux/airymax/*.h` 集合与 sha256 双重冻结，`--check` 只读 |
+> | 真实编译 | `ci/gates/c-verify.sh`、`ci/gates/kernel-build.sh` | 已实装：用户态 C 模块构建冒烟与内核原生编译 |
+> | 多编译器矩阵（GCC/Clang/MSVC/icx/armclang） | 无 | 规划态：五编译器与 TCC 矩阵未进流水线 |
+> | ABI 稳定性 | `tools/abi-check` + `ci/gates/release-abi.sh` | 已实装：发布物料 12 的 ABI 报告，判定由工具本体做 |
+> | 编译器扩展词法扫描 | 无 | 规划态：`__attribute__`／`__builtin__`／`__declspec` 扫描器未实装，当前靠人工评审 |
+
 ### 4.1 编译器无关性校验
 
-- **执行脚本**：`scripts/check-uapi-compiler-agnostic.sh`。
+- **执行脚本**：`scripts/check-uapi-compiler-agnostic.sh`（规划态，未进源码树；0.0.5 由 `ci/gates/kernel-uapi.sh` 的字节冻结与人工评审共同兜底）。
 - **校验内容**：
   - 禁止使用 GCC 扩展（`__attribute__`、`__builtin_`、`__asm__` 内联汇编等）。
   - 禁止使用 Clang 扩展（`_Clang`、`__has_feature` 等）。
@@ -158,7 +169,7 @@ flowchart TD
 
 ### 4.2 五编译器编译测试
 
-- **执行脚本**：`scripts/headers_compile_test.sh`。
+- **执行脚本**：`scripts/headers_compile_test.sh`（规划态，未实装）。
 - **测试矩阵**：
 
 | 编译器 | 版本 | 平台 |
@@ -173,7 +184,7 @@ flowchart TD
 
 ### 4.3 ABI 稳定性校验
 
-- **执行脚本**：`scripts/check-abi.sh`（基于 `libabigail`）。
+- **执行脚本**：`tools/abi-check`，报告由 `ci/gates/release-abi.sh` 生成（发布物料 12）。
 - **校验内容**：与上一版本的 [SC] 头文件相比，不允许破坏性 ABI 变更。
 - **允许的变更**：
   - 新增结构体字段（必须附加在末尾）。
@@ -447,8 +458,9 @@ flowchart LR
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.0.2 | 2026-12-10 | 校正 [SC] 头文件审查的执行者口径：字节冻结与 ABI 报告改指 `ci/gates/kernel-uapi.sh`／`ci/gates/release-abi.sh`／`tools/abi-check`；五编译器矩阵与编译器扩展扫描标注规划态 |
 | v1.0.1 | 2026-07-18 | 初始版本：建立 7 项审查清单、内核代码规范（checkpatch 零 error/warning）、[SC] 头文件审查（编译器无关性 + 五编译器 + ABI 稳定性）、纯 C LSM 形式化审查、Agent 契约一致性校验、12 daemon 审查矩阵、审查工具链（CI 自动化 + 人工）、审查 SLA（48 小时首次响应） |
 
 ---
 
-> **文档结束** | agent-linux 代码审查标准 v1.0.1 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 代码审查标准 v1.0.2 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

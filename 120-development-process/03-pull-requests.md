@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）Pull Request 流程规范
 > **文档定位**：agent-linux（AirymaxOS）120-development-process 模块第 3 卷——Pull Request 流程规范。本文档详述从 fork 到 PR 合并的完整链路，是补丁生命周期（01 卷）在 GitHub PR 工作流维度的展开，规定 PR 创建、PR 模板、PR 审查、合并策略、自动关闭策略等具体操作。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[120-development-process README](README.md)\
 > **同源映射**：agentrt PR 流程 + Linux 6.6 内核 `submitting-patches.rst`（GitHub PR 替代 git send-email）\
 > **理论根基**：Linux 6.6 内核基线 + Airymax S-4 涌现性管理 + C-2 增量演化 + SSoT v2 单一权威源\
@@ -230,8 +230,8 @@ Signed-off-by: <作者> <邮箱>                # DCO 必填
 1. **拉取双端 PR 分支**：从 agentrt 与 agent-linux 分别拉取对应 PR 的分支。
 2. **提取 12 个 [SC] 头文件**：从 `kernel/include/uapi/linux/airymax/*.h` 提取 12 个 [SC] 文件。
 3. **逐字节比对**：使用 `diff -u` 比对双端文件，任何字节差异阻断合并。
-4. **编译器无关性校验**：运行 `check-uapi-compiler-agnostic.sh`，验证头文件不含编译器扩展（GCC `__attribute__` / Clang `__builtin__` / MSVC `__declspec` 等）。
-5. **UAPI 兼容性校验**：使用 `scripts/headers_compile_test.sh` 在 5 种编译器（GCC / Clang / MSVC / icx / armclang）下编译。
+4. **字节冻结校验**：运行 `ci/gates/kernel-uapi.sh --check`，12 个 [SC] 头文件的集合与 sha256 必须与快照一致。
+5. **UAPI 兼容性校验**：ABI 判定由 `tools/abi-check` 执行、报告由 `ci/gates/release-abi.sh` 生成；五编译器（GCC / Clang / MSVC / icx / armclang）矩阵尚无脚本，属规划态。
 
 ### 5.3 审查人数加严
 
@@ -417,8 +417,9 @@ agent-linux 共有 8 子仓 + 1 管理仓库。涉及多个子仓的变更必须
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.0.2 | 2026-12-10 | [SC] 契约门禁第 4–5 步改指 `ci/gates/kernel-uapi.sh`、`tools/abi-check`、`ci/gates/release-abi.sh`；五编译器矩阵标注规划态 |
 | v1.0.1 | 2026-07-18 | 初始版本：建立 PR 创建 5 步流程、PR 模板四节结构、PR 审查分级要求、[SC] 头文件专项流程、SSoT 变更专项流程、合并策略（squash 默认 / rebase 备选 / merge commit 禁用）、30 天自动关闭、跨仓 PR 协调、PR 反模式清单 |
 
 ---
 
-> **文档结束** | agent-linux Pull Request 流程规范 v1.0.1 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux Pull Request 流程规范 v1.0.2 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."

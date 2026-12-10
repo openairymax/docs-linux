@@ -2,7 +2,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）开发流程标准
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）工程标准规范第 5 卷——开发流程。本卷规定从设计构想进入主线、稳定版到长期维护的完整生命周期，以及维护者层级制度、补丁格式、审查响应与稳定版规则。\
-> **文档版本**：1.0.4\
+> **文档版本**：1.0.5\
 > **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **同源映射**：docs/docs-workload/10-architecture/00-architectural-principles.md`（五维正交 24 原则）+ Linux 6.6 内核基线 `Documentation/process/development-process.rst\
@@ -683,8 +683,10 @@ agent-linux 的 8 子仓各有独立的子系统手册，作为本卷的补丁�
 
 ## 14. 文档版本与维护
 
-- **当前版本**: v1.0.3（2026-11-04）
+- **当前版本**: v1.0.5（2026-12-10）
 - **版本历史**:
+  - v1.0.5（2026-12-10）：OS-STD-042 改指 `ci/gates/release-abi.sh` + `tools/abi-check`，`scripts/check_abisym.sh` 标注规划态；§6.2 生成器路径标注为规划态示例。
+  - v1.0.4（2026-12-10）：按 0.0.5 实况重写 §5：三层门禁结构（workflow → `ci/ci.sh` → `ci/gates` + `ci/checks`）、真实 `ci/` 目录清单、规范编号与执行者对照表；检查报告格式与 Part IV 参考实现标注规划态。
   - v1.0.3（2026-11-04）：新增 §10.5 施工账本可复现门禁与 OS-STD-PROD-036，明确生成物不得手改、漂移按整文件字节比较、债号集合与顺序一并判。
   - v1.0.2（2026-11-04）：新增 §10.4 文档链接校验门禁与 OS-STD-PROD-035，明确绝对 URL、页内锚点、冻结归档、代码块与检查范围的判定口径。
   - v1.0.1（2026-07-21）：合并原 06/08/110 三卷，确立 OS-STD-PROD 编号段。
@@ -782,7 +784,7 @@ agent-linux 在 Linux 6.6 内核基线工程工具链之上，构建了 7 层自
 - **工具**：链接检查 / 跨模块符号检查
 - **检查项**：未定义符号、重复符号、ABI 漂移、模块签名兼容性
 - **OS-STD-041**：所有 EXPORT_SYMBOL 必须在 `Module.symvers` 中有对应条目。
-- **OS-STD-042**：跨子仓符号引用必须通过 `scripts/check_abisym.sh` 验证 ABI 兼容性。
+- **OS-STD-042**：跨子仓符号引用必须验证 ABI 兼容性；0.0.5 由 `ci/gates/release-abi.sh`（判定本体 `tools/abi-check`）覆盖导出符号面，`scripts/check_abisym.sh` 属规划态。
 
 ### 1.6 第 6 层：协议验证
 
@@ -2634,7 +2636,7 @@ lint:
 
 ### 6.2 自动生成文件
 
-由工具自动生成的文件（如 `scripts/airymax/gen_headers.py` 输出的 `.h`）若无法在首行插入 SPDX，需在生成器中添加 SPDX 注释行，或在 `.spdx-ignore` 文件中豁免：
+由工具自动生成的文件（如 `scripts/airymax/gen_headers.py`（规划态示例）输出的 `.h`）若无法在首行插入 SPDX，需在生成器中添加 SPDX 注释行，或在 `.spdx-ignore` 文件中豁免：
 
 ```
 # 文件: .spdx-ignore
