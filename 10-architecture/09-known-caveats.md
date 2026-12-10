@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # agent-linux 已知限制与设计边界
 
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）已知限制集中登记文档——参照 seL4 `CAVEATS.md` 工程实践，集中文档化所有已知设计限制、平台验证覆盖、形式化验证边界、兼容性降级策略与已延期设计项。各子模块文档中已有的"已知问题"章节仅作为子模块内部记录，**本文档为跨子仓的集中索引与权威登记**。\
-> **文档版本**：v1.0.3\
-> **最后更新**： 2026-11-25\
+> **文档版本**：v1.0.4\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **保密级别**：开源公开\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
@@ -363,7 +363,7 @@ K9-1 将 Capability 撤销机制从全局 epoch 改为 per-agent epoch，在 7 �
 | 仓库 | commit | 内容 |
 |------|--------|------|
 | kernel (ALK-6.6-dev) | `airy/arch: import sw_64 and add LAYER config fragments` | arch/sw_64/（367 文件）+ openeuler_defconfig 底座（x86/arm64）+ euler_hw 硬件碎片 + defconfig-agent IRON-7 覆盖 + Kconfig stale source 修复 |
-| agent-linux (main) | `airy/build: add LAYER build artifacts for openEuler toolchain reuse` | build/airy-kernel.spec + meta-airymax/ + custom/cfg_airymax/ + ks-airymax.cfg |
+| agent-linux (main) | `759b14ce`（"airy: 同步工程变更"，2026-07-31） | 当时随 `build/` 入库的 `airy-kernel.spec`、`meta-airymax/`（Yocto layer）、`custom/cfg_airymax/`、`ks-airymax.cfg` 已在 `1dbaa72e`（2026-08-16）移除；当前承载为 `distro/specs/kernel/airymaxos-kernel.spec`（内核包）、`distro/specs/airymaxos-system.spec`（系统编排包）与 `distro/kickstart/airymaxos-workstation.ks` / `airymaxos-minimal.ks`（装机 kickstart），不再维护 Yocto layer 与自定义 cfg 目录 |
 
 **验证**：三架构 `make ARCH={sw_64,x86,arm64} airy_defconfig` 均生成有效 .config（CONFIG_SECURITY_AIRY=y）；x86 `make -j$(nproc)` 编译通过（bzImage ready）；arch/sw_64/ 无 `__KABI`/`Makefile.oever`/`kernel/sched`/`security` 引用。
 
@@ -482,6 +482,7 @@ ES-SEL4-3（服务用户态化）的落地风险待 1.0.1 阶段评估：
 | v1.0.1 | 2026-07-31 | **§8.4 P1-3 闭环**：commit `0d5b4b05ce68` 重写 `airy_vtime_decay` 注释为 user-space vtime 近似（NOT 内核 EEVDF 内部算法），P1-3 由"待评估"转为"✅ 已修复"。§8.4 结论由"11/12 已修复，1 项存疑"更新为"12/12 已全部修复"。 |
 | v1.0.2 | 2026-11-04 | §5.1 新增「airy 能力面无用户态出口」：tracepoint 计数与 `cap_used` 恒为 0、注入通道只读，补齐调用点顺延 KRN-01（对应 01-ftrace-framework.md §10.5） |
 | v1.0.3 | 2026-11-25 | 新增 §2.5 发行镜像与装机验收覆盖（0.0.5 发版后登记）：x86_64 全链含发行位；aarch64 组装与两条 UEFI 装机腿已通过、独立发行位自 0.0.6 起；riscv64 / loongarch64 仅有交叉构建的内核 RPM，ISO 侧因无原生运行器与闭包宿主架构约束未接线 |
+| v1.0.4 | 2026-12-10 | §8.5 落地产物行按源码树纠正：`build/airy-kernel.spec`、`meta-airymax/`、`custom/cfg_airymax/`、`ks-airymax.cfg` 已移除，改登记现承载路径 `distro/specs/kernel/airymaxos-kernel.spec`、`distro/specs/airymaxos-system.spec` 与 `distro/kickstart/*.ks` |
 
 ***
 
