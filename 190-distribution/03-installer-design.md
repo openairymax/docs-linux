@@ -32,7 +32,7 @@ agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是
 | 文件系统 | ext4（0.0.5 实装）/ Btrfs、XFS（规划态） | 0.0.5 的 `/boot`、`/`、`/data` 均为 ext4 |
 | 引导加载器 | GRUB 2.06+ + 底座 shim | 沿用 openEuler 签名链；自建签名属规划态 |
 | 内核版本 | Linux 6.6 | agent-linux 1.0.1 锁定基线 |
-| 字符串安全 | `strscpy` | 安装器代码中字符串操作必须安全（OS-BAN-004） |
+| 字符串安全 | `strscpy` | 安装器相关代码（含构建与脚本）字符串操作必须安全（OS-BAN-004） |
 
 ### 1.3 术语规范
 
@@ -76,7 +76,7 @@ distro/
 
 ---
 
-## 2. 三种安装模式
+## 2. 安装模式与剖面
 
 ### 2.1 模式概览
 
@@ -370,8 +370,9 @@ GRUB_DISABLE_OS_PROBER=true
 ```
 
 控制台集合按架构派生（x86_64 为 `ttyS0`，aarch64 为 `ttyAMA0`，串口在前、
-`tty0` 在后）；`GRUB_CMDLINE_LINUX` 的其余部分来自配方
-`bootloader --append="loglevel=5 plymouth.enable=0"`。产品不启用
+`tty0` 在后）；参数行由 `grub_args.sh` 的常量重放，先摘掉所有旧 `console=`
+与 `rhgb quiet`，再写入 `loglevel=5 plymouth.enable=0`。安装期 `bootloader
+--append` 只提供初始值，装机末段以本脚本的收敛结果为准。产品不启用
 `GRUB_ENABLE_BLSCFG`，`10_linux` 直接从该文件取参数生成 `menuentry`。
 
 以下是 1.0.x 的目标形态，**规划态（0.0.5 未实装）**：
@@ -470,33 +471,19 @@ owned 列表，`trap ... EXIT` 以 `umount -R` 还回，不污染安装器环境
 结束即消失，不用于归因。验收侧 `ci/run-smoke.sh` 的 T11 同时断言 ESP 套件、
 状态文件与 `BootOrder` 首位，失败诊断附 `state=` 与品牌日志末行。
 
-### 4.7 启动画面
+### 4.7 启动画面（0.0.5 关闭）
 
-交付机第一次冷启动的观感由两处共同决定，缺任一处都会退回逐行日志或黑屏：
+0.0.5 不做图形启动画面。两份配方与 `distro/boot/grub_args.sh` 写的是同一组
+参数：`loglevel=5 plymouth.enable=0`。目的是让 `/dev/console` 逐行输出内核与
+systemd 阶段行，既不依赖 KMS，也不让 plymouthd 阻塞 `sysinit.target`。
+285H 实测该机 iGPU 无 KMS，plymouth 只能在 simpledrm 的 2880×1800 上绘制，
+且 plymouthd 不应答时 oneshot 会无界阻塞，网络与 SSH 一起不上线。
 
-| 位置 | 取值 | 缺了会怎样 |
-|------|------|------------|
-| kickstart `bootloader --append` | `rhgb quiet` | plymouth 不接管屏幕，内核日志逐行滚动 |
-| `airymaxos-release` 的 `/usr/share/plymouth/themes/default.plymouth` 符号链接 | 指向 `tribar/tribar.plymouth` | 落到上游默认 `text` 主题 |
-
-plymouth 按 `plymouthd.conf` → `plymouthd.defaults` → `default.plymouth` 链接
-→ `text` 逐级解析主题。前两级连同其所在目录都由 `plymouth` 包持有，第二个
-包再声明同名文件会让整个安装事务以 `conflicts between attempted installs`
-失败（0.0.3-13 的实测结果，验收 run 40639862403 两条固件腿均停在此处）；
-`default.plymouth` 未被上游打包占用，正是发行版声明默认主题的位置。openEuler
-的 `plymouthd.defaults` 写着 `spinner`，其包内却没有该主题目录，前两级因此
-都落空，链接才是实际生效的那一处。dracut 的 `plymouth-populate-initrd` 走同
-一条链，主题随之进入 initramfs；`ShowDelay=0` 也来自该 defaults，启动早期
-没有额外的黑屏窗口。构建期 `%check` 断言链接本身与目标名两段：目标拼错时
-链接悬空，plymouthd 静默回落 `text`，除观感外不留任何日志痕迹。
-
-`quiet` 只把控制台 loglevel 压到 4：告警以上仍打印，全部记录照样进 journal
-与 `ttyS0`，安装测试等待的 `login:` 哨兵来自 agetty，不受影响。按 Esc 或
-删掉这两个参数即回到逐行日志，现场排障不必重装。主题缺失或渲染后端不可
-用时 plymouth 自行回落 `text`，写错只影响观感，不阻断启动；`plymouth`
-包因此写进工作站包清单，而不是靠桌面闭包间接带入。
-
-minimal 变体不加 `rhgb`：它没有画面可换，留下逐行日志更便于取证。
+`plymouth` 包与 `default.plymouth → tribar` 链接仍随工作站安装，但
+`plymouth-start.service` 因 `plymouth.enable=0` 条件失配，不参与启动；等
+KMS 覆盖到位后再移除该参数即可恢复画面。最小剖面不装桌面，同样关闭。
+`loglevel=5` 保留 info 级消息，安装测试等待的 `login:` 哨兵来自 agetty，
+不受影响。
 
 ---
 
@@ -532,7 +519,8 @@ url --url=https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/$basearch/
 repo --name=airymaxos-offline --baseurl=file:///run/install/repo/airymax/Packages --cost=1
 repo --name=update --baseurl=https://repo.openeuler.org/openEuler-24.03-LTS-SP3/update/$basearch/ --cost=100
 
-# 控制台集合不写 --append（串口名随架构变化），统一由 boot/grub_args.sh 收敛
+# 控制台集合不写进 --append（串口名随架构变化），安装器只给普通参数；
+# 装机末段统一由 boot/grub_args.sh 按 uname -m 收敛 console 集合
 bootloader --timeout=1 --append="loglevel=5 plymouth.enable=0"
 
 # 选盘、布局与选盘记录的唯一实现
@@ -677,7 +665,7 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 | root 口令 | SHA-512 crypt 哈希 + `--iscrypted` | 禁止明文；哈希盐后缀 `0x01` 标识初始代次 |
 | root 首登策略 | 不强制改密 | 配方无 `chage`；交付口令为固定值，生产须立即轮换 |
 | 初始用户 | `amuser`，`wheel` 组 | UKUI/lightdm 的登录主体；口令交付为空（`passwd -d amuser`） |
-| sudo | `wheel` 组 NOPASSWD | 由 `airymaxos-release` 的 sudoers 片段落盘，非 kickstart |
+| sudo | 仅 `amuser` NOPASSWD | 由 `distro/login/90-airymax-sudoers` 随包落盘，非 kickstart，也不改 `%wheel` 默认语义 |
 | 账户自检 | `%post` 中 `acct_req root sha512` 与 `acct_req amuser empty` | 失败即 `airy_fail INSTALL ...`，串口标记带 `reason=` 归因 |
 
 初始口令哈希是仓库内的唯一凭据载体，明文不入库、不入文档。轮换初始凭据时
@@ -765,7 +753,7 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 │    └→ %pre：disk-select.sh 选出唯一内置盘，写 /tmp/airymax-disk.ks │
 ├───────────────────────────────────────────────────────────────┤
 │ 5. 分区（§3.6）                                               │
-│    └→ GPT：ESP 600M + /boot 1G + swap 8G + /（20G 或 grow）+ /data（grow），全 ext4；BIOS 腿另加 1M biosboot │
+│    └→ GPT：ESP 600M + /boot 1G + swap 8G + /（定容，折半夹逼、下限 20G）+ /data（grow），全 ext4；BIOS 腿另加 1M biosboot │
 ├───────────────────────────────────────────────────────────────┤
 │ 6. 包安装                                                     │
 │    └→ 安装源：openEuler url + ISO 内离线载荷仓库               │
@@ -800,9 +788,9 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 
 ---
 
-## 7. ISO 与 QCOW2 镜像构建
+## 7. ISO 与虚拟机镜像构建
 
-### 7.1 ISO 构建脚本
+### 7.1 ISO 构建（实装）
 
 0.0.5 不做从零组装，而是以 openEuler 官方安装介质为底座注入产品配方。实际入口
 是 `distro/scripts/build-iso.sh`：
@@ -1083,8 +1071,8 @@ runcmd:
 | x86_64 | UEFI | ext4（§3.6） | 不配置（底座 shim） | 无 | 同上，另断言 ESP 品牌目录 |
 | aarch64 | UEFI | ext4（§3.6） | 不配置（底座 shim） | 无 | 同上 |
 
-规划态（未进入测试矩阵）：工作站桌面腿的独立场景、PMEM/DAX、TPM 2.0 度量、
-QCOW2 云镜像与 cloud-init 定制。
+工作站剖面的 ISO 另有 `AIRYMAX-DESKTOP-READY` 断言。规划态（未进入测试
+矩阵）：PMEM/DAX、TPM 2.0 度量、QCOW2 云镜像与 cloud-init 定制。
 
 ### 9.2 自动化安装测试
 
@@ -1101,10 +1089,11 @@ distro/scripts/install-test.sh \
 
 要点：
 
-- `--firmware` 取 `bios`、`uefi` 或 `both`，缺省 `bios`；`both` 声明「能测就测
-  两条腿」，宿主机缺对应固件时该腿记 skip 而不是失败；
+- `--firmware` 取 `bios`、`uefi` 或 `both`，缺省 `bios`；`both` 是「能测就测
+  两条腿」的意图声明，宿主机缺 OVMF/AAVMF 时退回 bios 腿继续；单独指定
+  `uefi` 且固件缺失才按跳过处理；
 - 每条腿两阶段：先用空 40G qcow2 从 ISO 冷启动完成安装，再重启进入系统；
-- 判定只读串口日志（`run-FW-N/*.log`），`BOOT_FAIL` 规则即时捕获
+- 判定只读串口日志（`run-<固件>-<轮次>/*.log`），`BOOT_FAIL` 规则即时捕获
   `AIRYMAX-*FAIL` 标记，不轮询 virsh 状态、不回连 SSH；
 - 缺 `qemu-system-<arch>` 或 `qemu-img` 时以退出码 77 跳过，产物目录必须位于
   源码区之外。
@@ -1129,7 +1118,7 @@ echo "AirymaxOS install complete"
 
 #### 9.3.2 完成标记必须显式写 `/dev/console`
 
-`mark()` 同时写 stdout（保留在 `--log` 文件里供事后取证）与 `/dev/console`（进入串口）。安装器内核参数为 `console=<串口>,115200 console=tty0`（x86_64 的串口为 `ttyS0`，aarch64 为 `ttyAMA0`）；内核按 `console=` 的注册顺序把 `/dev/console` 路由到最后一个可用的控制台，故再以 `ttyS0`、`ttyAMA0` 作为显式兜底直接写串口设备，任一设备可写即停止：
+`mark()` 同时写 stdout（保留在 `--log` 文件里供事后取证）与串口设备节点。安装器内核参数为 `console=<串口>,115200 console=tty0`（x86_64 的串口为 `ttyS0`，aarch64 为 `ttyAMA0`），末位是本地屏，写 `/dev/console` 的行会停在 `tty0` 上；因此串口节点（不经 console 层）恒为首选，只有命令行末位不是该串口时才补一份到 `/dev/console` 供本地屏阅读。任一设备可写即停止：
 
 ```bash
 mark()
@@ -1167,7 +1156,7 @@ fail()
 ```
 
 `reason` 取稳定的断言名（`release-pkg`、`system-release`、`system-pkg`、
-`root-account`、`airymax-account`、`root-expire`、`default-target`），与配方里的
+`root-account`、`airymax-account`、`default-target`），与配方里的
 检查项一一对应；读串口即可定位失败点，不必下载 `/root/airymax-post.log` 复现。
 未预期的错误仍由 `trap` 以 `rc=N` 上报，两条路径互不影响。
 
@@ -1429,7 +1418,7 @@ agent-linux 的安装器与 agentrt 完全独立（[IND] 完全独立层），�
 | 版本 | 安装模式 | 分区 | 引导 | kickstart | 备注 |
 |------|---------|------|------|-----------|------|
 | 0.0.4 | 无人值守 | 系统/数据双分区（§3.6） | GRUB + ESP 品牌化 | 选盘器嵌入 | 285H 实机验收 |
-| 0.0.5 | 无人值守（最小/工作站两剖面） | ext4 系统/数据双分区（§3.6） | 底座 shim + ESP 品牌化 | 选盘器嵌入 + mkksiso 注入 | 文档按源码树复核；三模式/Btrfs/LVM/SB 自签/TPM/PMEM 标为规划态 |
+| 0.0.5 | 无人值守（最小/工作站两剖面） | ext4 系统/数据双分区（§3.6） | 底座 shim + ESP 品牌化 | 选盘器嵌入 + mkksiso 注入 | 口径对齐源码树；三模式/Btrfs/LVM/SB 自签/TPM/PMEM 标为规划态 |
 | 0.1.1 | 设计 | — | — | — | 仅文档 |
 | 1.0.1 | 三模式 | Btrfs/LVM | GRUB + SB + TPM | 完整 | 开发 |
 | 1.1.0 | + Cloud | + RAID | + Measured Boot | + 模板 | 云环境 |

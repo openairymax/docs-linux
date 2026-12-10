@@ -2,7 +2,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 发行版管理设计
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）发行版管理工程体系主索引——RPM 打包、SBOM 生成、可重现构建、镜像构建、安装程序与发布流程\
-> **文档版本**：v1.0.3\
+> **文档版本**：v1.0.4\
 > **最后更新**： 2026-12-10\
 > **上级文档**：[AirymaxOS 总览](../README.md)
 
@@ -49,11 +49,11 @@ agent-linux v1.0 在内核调度、IPC 传输、安全钩子、内存分配与�
 ```
 190-distribution/
 ├── README.md                       # 本文件 — 发行版管理主索引（v1.0）
-├── 01-rpm-packaging.md             # RPM 打包规范 + spec 模板 + GPG 签名 + 12 daemon 包（v1.0）
-├── 02-dnf-repo-design.md           # dnf 仓库设计（分层 stable/testing/nightly + metadata）（v1.0）
-├── 03-installer-design.md          # 安装器设计（三模式 + Btrfs + LVM + Secure Boot + TPM）（v1.0）
+├── 01-rpm-packaging.md             # RPM 打包（4 个配方 + 包矩阵 + 仓库签名现状）（v1.0）
+├── 02-dnf-repo-design.md           # dnf 仓库设计（上游四段 + 自建仓能力 + metadata）（v1.0）
+├── 03-installer-design.md          # 安装器设计（双剖面 kickstart + ext4 布局 + 底座签名链）（v1.0）
 ├── 04-update-mechanism.md          # 更新机制（内核热更新 + 原子更新 + Btrfs 快照回滚）（v1.0）
-├── 05-reproducible-build.md        # 可重现构建（SOURCE_DATE_EPOCH + 全产物可重现 + 跨架构）（v1.0）
+├── 05-reproducible-build.md        # 可重现构建（SOURCE_DATE_EPOCH + 实测覆盖边界 + 跨架构）（v1.0）
 ├── 06-sbom-generation.md           # SBOM 生成（软件物料清单 + 供应链安全 + 跨架构验证）（v1.0）
 └── 07-session-entry.md             # 会话入口与模式切换（引导期选择 + 运行期切换 + 注销回退）（v1.0）
 ```
@@ -63,7 +63,7 @@ agent-linux v1.0 在内核调度、IPC 传输、安全钩子、内存分配与�
 | 文档 | 核心问题 | 主要产物 |
 |------|---------|---------|
 | README.md | 发行版管理全貌？ | 6 层分层 + 12 daemon 单元编排 + 技术选型声明 |
-| 01-rpm-packaging.md | 包怎么打？ | RPM spec 模板 + GPG 签名 + 12 daemon 包清单 |
+| 01-rpm-packaging.md | 包怎么打？ | 4 个配方的包矩阵 + 依赖关系 + 签名现状 |
 | 02-dnf-repo-design.md | 仓库怎么管？ | dnf 仓库分层 + metadata 生成 + 签名 |
 | 03-installer-design.md | 系统怎么装？ | 三模式安装 + Btrfs + Secure Boot + kickstart |
 | 04-update-mechanism.md | 系统怎么更新？ | 内核热更新 + 原子更新 + Btrfs 快照回滚 |
