@@ -131,7 +131,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 ### 3.2 同步校验脚本
 
-agent-linux 提供 `airymaxos-doc-sync-check` 工具校验双语文档同步：
+规划提供 `airymaxos-doc-sync-check` 工具校验双语文档同步（0.0.5 未实装，
+以下为规划实现，`[IND]` 为 IRON-9 v3 独立实现层标记）：
 
 ```python
 #!/usr/bin/env python3
@@ -302,7 +303,8 @@ jobs:
 
 ### 4.4 术语合规校验
 
-agent-linux 提供 `airymaxos-term-check` 工具校验文档术语合规：
+规划提供 `airymaxos-term-check` 工具校验文档术语合规（0.0.5 未实装，以下为
+规划实现，`[IND]` 为 IRON-9 v3 独立实现层标记）：
 
 ```python
 #!/usr/bin/env python3

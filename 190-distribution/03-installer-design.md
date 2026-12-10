@@ -96,21 +96,28 @@ agent-linux（AirymaxOS）作为智能体操作系统发行版，其安装器是
 
 ### 2.3 完整安装包列表
 
-完整安装在最小安装基础上增加：
+> **口径（2026-12-10）**：0.0.5 镜像实际只有 `airymax-core`、`airymax-desktop`、
+> `airymax-desktop-core`、`airymax-desktop-extras`、`airymax-workstation` 五个
+> comps 组（见 `distro/comps/airymaxos-comps.xml`）。下表中
+> `airymaxos-cognition`／`memory`／`cloudnative`／`tests-linux`／`docs`／`sdk-*`
+> 尚未打包（`distro/specs/` 仅有 release／system／firmware／kernel 四类），
+> 属后续版本目标，0.0.5 完整安装不可选。
+
+完整安装在最小安装基础上增加（★ 为 0.0.5 未实装项）：
 
 ```
 完整安装额外包组：
   - @airymax-desktop              # 桌面环境（UKUI 3.1 组件代）
   - @development-tools            # 开发工具
-  - airymaxos-cognition           # CoreLoopThree 认知运行时
-  - airymaxos-memory              # MemoryRovol 记忆卷载
-  - airymaxos-cloudnative         # K8s/容器集成
-  - airymaxos-tests-linux         # 基准测试套件
-  - airymaxos-docs                # 双语文档
-  - airymaxos-sdk-python          # Python SDK
-  - airymaxos-sdk-go              # Go SDK
-  - airymaxos-sdk-rust            # Rust SDK
-  - airymaxos-sdk-java            # Java SDK
+  - airymaxos-cognition           # ★ CoreLoopThree 认知运行时
+  - airymaxos-memory              # ★ MemoryRovol 记忆卷载
+  - airymaxos-cloudnative         # ★ K8s/容器集成
+  - airymaxos-tests-linux         # ★ 基准测试套件
+  - airymaxos-docs                # ★ 双语文档
+  - airymaxos-sdk-python          # ★ Python SDK
+  - airymaxos-sdk-go              # ★ Go SDK
+  - airymaxos-sdk-rust            # ★ Rust SDK
+  - airymaxos-sdk-java            # ★ Java SDK
   - airymaxos-devel               # 开发头文件
   - vim, emacs                    # 编辑器
   - git, make, cmake              # 版本控制与构建

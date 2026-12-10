@@ -154,7 +154,11 @@ locale -a | grep -E "zh_CN|en_US|ja_JP|ko_KR"
 
 ### 3.1 printk 多语言消息表
 
-agent-linux 在 Linux 6.6 内核基线上扩展 printk，支持运行时 locale 切换的多语言消息。所有内核消息以 UTF-8 编码存储，禁止使用 `wchar_t`（内核态不支持）。
+**规划态（0.0.5 未实装）**：agent-linux 拟在 Linux 6.6 内核基线上扩展 printk，
+支持运行时 locale 切换的多语言消息。现有内核侧仅有
+`kernel/kernel/corekern/charset/airy_utf8.c` 提供的 UTF-8 原语，尚无
+`airy_i18n.c` 与消息表实现；下文为实现设计，不是当前代码事实。所有内核消息
+以 UTF-8 编码存储，禁止使用 `wchar_t`（内核态不支持）。
 
 ```c
 /* kernel/kernel/airy_i18n.c */

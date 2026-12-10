@@ -17,8 +17,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 agent-linux（AirymaxOS）CJK 支持设计旨在为中文、日文、韩文用户提供完整的显示与输入能力。本设计聚焦三大目标：
 
 1. **CJK 字符宽度正确计算**：终端、TUI、日志输出中 CJK 全角字符占 2 列宽度，半角字符占 1 列
-2. **CJK 字体管理统一**：系统中文字体（思源黑体 SC）、日文字体（思源黑体 JP）、韩文字体（思源黑体 KR）统一打包与管理
-3. **CJK 输入法集成**：内置 IBus + 拼音/五笔/Anthy/Mozc/Hangul 输入法，开箱即用
+2. **CJK 字体管理统一**：中日韩字体统一打包与管理（目标态：思源黑体 SC/JP/KR；0.0.5 实装口径见 §3.1）
+3. **CJK 输入法集成**：IBus 开箱即用（0.0.5 实装为 IBus + libpinyin 拼音；五笔、Anthy、Mozc、Hangul 为后续目标，见 §5.1）
 
 ### 1.2 适用范围
 
