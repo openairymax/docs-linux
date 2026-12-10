@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）IRON-9 v3 四层共享模型落地规范
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）与 agentrt（微核心用户态运行时）之间的 IRON-9 v3 四层代码共享模型落地规范。详细说明 \[SC] 共享契约层（12 个头文件：10 核心 + 2 补充）、\[SS] 语义同源层、\[IND] 完全独立层、\[DSL] 降级生存层的实施细节，含双向 CI 校验机制与 magic 设计原理。本文件落地 **IRON-9 v3 四层模型（[SC]+[SS]+[IND]+[DSL]）**，权威源为 [06-iron9-shared-model.md](../10-architecture/06-iron9-shared-model.md)。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[10-unify-design.md](../10-architecture/10-unify-design.md)（Unify Design 总纲）\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **编号权威**：[09-ssot-registry.md §3](./09-ssot-registry.md)\
@@ -797,6 +797,8 @@ static void test_ipc_hdr_serialize(void)
 
 ### 7.2 CI 配置（agent-linux 侧）
 
+**规划态（0.0.5 未实装）**：下图为双向镜像流水线的目标形态，`.github/workflows/` 中没有 `sc-contract.yml`，`scripts/airymax/` 目录也不存在。0.0.5 的实际约束是 `ci/gates/kernel-uapi.sh` 对 `kernel/include/uapi/linux/airymax/` 的字节冻结，以及发布前的人工同源核对。
+
 ```yaml
 # 文件: .github/workflows/sc-contract.yml
 sc-contract-bidirectional:
@@ -917,6 +919,7 @@ static int airy_kthread_recv(struct airy_kthread_chan *chan,
 | 2026-07-17 | v1.0.1 | 升级为 IRON-9 v3 四层模型（历史记录原 v1.0）：[SC]+[SS]+[IND]+[DSL]；新增 §3 [DSL] 降级生存层（引用 11-degraded-survival-layer.md）；[IND] 层补充 io_uring + IORING_OP_URING_CMD、alloc_pages + mmap、纯 C LSM；§2.1 头文件清单与 06-iron9-shared-model.md §2.2 对齐；§7.5 新增 magic 值 CI 校验表（含 AGTS 0x41475453）；上级文档改为 10-unify-design.md | SPHARX 工程标准组 |
 | 2026-07-21 | v1.0.1 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） | SPHARX 工程标准组 |
 | 2026-07-29 | v1.0.1 | **P0-NEW-10/11 修复**（历史记录原 v1.0.1-fix）：§2.9 与 §11 示例代码中残留的 `__attribute__((aligned(64)))` 修正为 `AIRY_ALIGNED(64)`（OS-IRON-016 sanctioned exception，定义于 uapi_compat.h） | SPHARX 工程标准组 |
+| 2026-12-10 | v1.0.2 | §7.2 双向镜像 CI 示例标注规划态，补记 0.0.5 实际约束为 UAPI 字节冻结与人工同源核对 | SPHARX 工程标准组 |
 
 ## 11. KABI 机制借鉴（OLK 6.6）
 

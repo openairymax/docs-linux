@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）工程标准规范手册
 > **文档定位**：交付成果 #3——工程标准规范手册。本文档是 agent-linux（AirymaxOS，极境智能体操作系统）工程标准的执行依据，汇总 7 主题文档的核心规范条目、SSoT 规则编号注册表、IRON-9 v3 四层共享模型、合规性禁词清单与乔布斯美学审查标准，作为开发的强制执行依据。\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + Airymax 体系并行论（Multibody Cybernetic Intelligent System）+ seL4 微内核设计思想 + 主流 Linux 工程标准规范参考\
 > **配套文档**：comprehensive-review-report.md（交付成果 #1）、revision-changelog.md（交付成果 #2）\
@@ -102,7 +102,7 @@ agent-linux 工程标准由 4 主题文档构成，本手册为其总索引与�
 | OS-IRON-011 | 双源边界审查（01Reference/ 仅本地参考路径） | 代码层面的直接引用被拒绝 |
 | OS-IRON-012 | seL4 借鉴范围审查（仅 ES-SEL4-1~5 架构层） | 编码风格层借鉴被拒绝 |
 | OS-IRON-013 | 8 子仓仓库结构校验 + submodule 一致性检查 | 跨仓直接引用（非 submodule）被拒绝 |
-| OS-IRON-014 | `scripts/check-sc-single-source.sh` 检查 [SC] 头文件单一数据源 | 物理副本被检测并拒绝 |
+| OS-IRON-014 | `ci/gates/ssot-verify.sh`（注册表自洽）+ `ci/gates/kernel-uapi.sh`（UAPI 字节冻结） | 登记漂移与 UAPI 漂移被拒；[SC] 物理副本扫描属规划态 |
 | OS-IRON-015 | SSoT 注册表唯一性校验 + 废弃规则编号占用扫描 + CI 编号冲突检测 | 重复登记或复用废弃编号被 CI 阻断合并 |
 | OS-IRON-016 | UAPI 头文件编译器扩展扫描（`grep -rnE "__attribute__\|__builtin_\|__asm__\|__sync_\|__atomic_\|typeof" include/uapi/linux/airymax/ --exclude="uapi_compat.h"`）+ CI 双编译器验证（gcc + clang）+ `AIRY_ALIGNED(N)` 宏使用校验 | UAPI 头文件含直接编译器扩展（非 AIRY_ALIGNED 宏）被 CI 阻断合并 |
 
@@ -473,7 +473,7 @@ M0 阶段（进入 M1 开发前的准备阶段）须完成以下任务：
 | DR-3 | 门禁 S 组：字面量零外泄 + 权威点唯一结构断言（含兼容重导出、边界唯一性） |
 | DR-4 | 错误契约审查 + 失败路径必须有可判读出口；CLI / TUI 渲染失败原因 |
 | DR-5 | 错误码注册表比对；未登记码值出现即阻断合并 |
-| DR-6 | `scripts/verify_release_gates.sh` 全组须在发布前全绿；新能力须同步扩项 |
+| DR-6 | `ci/gates/gate-set.sh` 九门全集须在发布前全绿、`ci/gates/release-audit.sh` 核对发布页；新能力须同步扩项 |
 
 ### 11.3 判据与门禁的绑定
 

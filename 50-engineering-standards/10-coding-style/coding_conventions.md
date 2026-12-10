@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 编码约定规范
 > **文档定位**：代码注释、配置审计、日志、命名约定与安全设计规范合集\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux（AirymaxOS）工程标准规范](README.md)
 
 ---
@@ -1253,8 +1253,9 @@ audit:
 
 | 工具 | 路径 | 用途 |
 |------|------|------|
-| 审计日志生成器 | `tools/audit_log_generator.py` | 生成测试日志 |
-| Schema验证器 | `tests/test_schema_validation.py` | 验证配置文件 |
+| 规范编号检查 | `tools/os-chk/os_chk.py` | 按 `gates.yaml` 检查规范条目 |
+| SSoT 注册表校验 | `tools/governance/validate-ssot.py` | 校验登记路径真实存在 |
+| 版权头检查 | `tools/governance/check-copyright.py` | 检查文件头版权声明 |
 
 ---
 
@@ -1269,7 +1270,7 @@ audit:
 ---
 
 **文档维护**: SPHARX Ltd.
-**最后更新**: 2026-07-21  
+**最后更新**: 2026-12-10  
 
 ---
 
@@ -2502,10 +2503,10 @@ agentrt/commons/utils/config_unified/include/core_config.h
 Shell 脚本和 Python 脚本使用 snake_case 或 kebab-case：
 
 ```
-scripts/ci/pipeline/test/run-tests.sh
-scripts/ci/verify/security/security-scan.sh
-scripts/ci/quality/check-quality.sh
-scripts/dev/utils/run_all_fixes.sh
+ci/gates/disk-layout.sh
+ci/gates/release-verify.sh
+ci/checks/header_lint.py
+ci/checks/check_workflows.py
 ```
 
 ---

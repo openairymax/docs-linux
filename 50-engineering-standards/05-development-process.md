@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）开发流程标准
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）工程标准规范第 5 卷——开发流程。本卷规定从设计构想进入主线、稳定版到长期维护的完整生命周期，以及维护者层级制度、补丁格式、审查响应与稳定版规则。\
-> **文档版本**：1.0.3\
-> **最后更新**： 2026-11-04\
+> **文档版本**：1.0.4\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **同源映射**：docs/docs-workload/10-architecture/00-architectural-principles.md`（五维正交 24 原则）+ Linux 6.6 内核基线 `Documentation/process/development-process.rst\
 > **理论根基**：Linux 6.6 内核基线工程思想 + Airymax 体系并行论（Multibody Cybernetic Intelligent System）\
@@ -2051,34 +2051,38 @@ echo "OK: MAINTAINERS file paradigm check passed (Linux style, not seL4 TSC)"
 
 **规则 STD-CI-01**：CI/CD 流水线必须包含规范符合性检查阶段。
 
+0.0.5 的实际结构是三层：`.github/workflows/*-verify.yml` 只做 checkout、调用 `ci/ci.sh <gate>` 与归档产物；判定本体在 `ci/gates/*.sh` 与 `ci/checks/*.py`；仓库级 lint 由 `ci/lint.sh` 串联各检查器。`ci/ci.sh --list` 从门禁脚本头部注释读取清单，不另设注册表，因此不存在"文档列了脚本、树里没有"的漂移空间。
+
 ```yaml
-# .github/workflows/compliance-check.yml
-stages:
-  - name: doc-standard-check
+# .github/workflows/os-chk-verify.yml
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
     steps:
-      - run: scripts/check-copyright.sh
-      - run: scripts/check-forbidden-words.sh
-      - run: scripts/check-iron9-v2.sh
-      - run: scripts/check-links.sh
-      - run: scripts/check-mermaid.sh
-
-  - name: code-standard-check
-    steps:
-      - run: scripts/check-spdx.sh
-      - run: scripts/check-naming.sh
-      - run: scripts/check-logging.sh
-
-  - name: iron9-consistency-check
-    steps:
-      - run: scripts/check-sc-consistency.sh
-      - run: scripts/check-ind-isolation.sh
-      - run: scripts/check-distro-compat.sh
+      - uses: actions/checkout@v4
+      - run: bash ci/lint.sh
 ```
+
+适用约束：workflow 不得内联判定逻辑，只能派遣门禁；该约束由 `ci/checks/check_workflows.py` 强制（见 `ci/lint.sh` 的「workflow 薄化与命名约束」组）。
 
 ### 5.2 检查脚本目录结构
 
+**0.0.5 实际目录**（`agent-linux/ci/`）：
+
 ```
-scripts/
+ci/
+├── ci.sh                 # 门禁分发器，--list 列出全部 gate
+├── lint.sh               # 仓库级 lint 编排（workflow/命名/度量/零桩/死代码/文件头等）
+├── gates/                # 门禁实现，一个 gate 一个 .sh
+├── checks/               # 判定器（Python），供 gates 与 lint 调用
+├── lib/                  # 门禁公共库（日志、计时、摘要、校验）
+└── tools/                # 构建与取证辅助工具
+```
+
+以下 `scripts/check-*.sh` 目录树是规范初版留下的**规划态（0.0.5 未实装）**，源码树中不存在该目录。对应的实际执行者见 §5.4。
+
+```
+scripts/                      # 规划态，0.0.5 未实装
 ├── check-copyright.sh           # OS-CHK-DOC-01 Copyright 头部检查
 ├── check-forbidden-words.sh     # OS-CHK-DOC-02 禁词检查
 ├── check-iron9-v2.sh            # OS-CHK-DOC-03 IRON-9 v3 标注检查
@@ -2092,7 +2096,6 @@ scripts/
 ├── check-logging.sh             # OS-CHK-CODE-03 日志系统检查
 ├── check-error-handling.sh      # OS-CHK-CODE-04 错误处理范式检查
 ├── check-cmake.sh               # OS-CHK-CODE-05 CMake 构建系统检查
-├── check-sc-consistency.sh      # OS-CHK-IRON-01 [SC] 一致性检查
 ├── check-ind-isolation.sh       # OS-CHK-IRON-03 [IND] 隔离检查
 ├── check-distro-compat.sh       # OS-CHK-IRON-04 主流发行版兼容性检查
 ├── check-syscall-xml.sh         # OS-CHK-DOC-18 seL4 syscall.xml 式接口契约检查（R-04, 1.0.1）
@@ -2101,7 +2104,39 @@ scripts/
 └── check-maintainers-sel4.sh    # OS-CHK-IRON-18 seL4 MAINTAINERS 文件范式检查（R-04, 1.0.1）
 ```
 
-### 5.3 检查报告格式
+### 5.3 规范编号与实际执行者对照
+
+下表的"实际执行者"是 0.0.5 源码树中的真实文件；空白项表示仅存规范、尚无执行者，属**规划态**。
+
+| 规则 | 实际执行者 | 状态 |
+|------|------------|------|
+| OS-CHK-DOC-01 Copyright 头部 | `ci/checks/header_lint.py`（经 `ci/lint.sh`） | 实装 |
+| OS-CHK-DOC-02 禁词检查 | — | 规划态 |
+| OS-CHK-DOC-03 IRON-9 四层标注 | — | 规划态 |
+| OS-CHK-DOC-04 [SC] 头文件清单 | `ci/gates/ssot-verify.sh`、`ci/gates/kernel-uapi.sh` | 实装（按 UAPI 冻结口径） |
+| OS-CHK-DOC-05 链接完整性 | `ci/checks/docs_links.py`（经 `ci/gates/docs-links.sh`） | 实装 |
+| OS-CHK-DOC-06 文档行数 | — | 规划态 |
+| OS-CHK-DOC-07 Mermaid 图表 | — | 规划态 |
+| OS-CHK-DOC-08 五维原则引用 | — | 规划态 |
+| OS-CHK-CODE-01 SPDX 许可证标签 | `ci/checks/header_lint.py`（H001/H002） | 部分实装（只验存在，不验 5 类取值） |
+| OS-CHK-CODE-02 命名规范 | `ci/checks/name_lint.py` | 实装 |
+| OS-CHK-CODE-03 日志系统使用 | `ci/gates/logger-d.sh` | 部分实装（daemon 侧） |
+| OS-CHK-CODE-04 错误处理范式 | — | 规划态 |
+| OS-CHK-CODE-05 CMake 构建系统 | — | 规划态（本项目不用 CMake） |
+| OS-CHK-IRON-01 [SC] 一致性 | `ci/checks/contract_conform.py`、`ci/gates/contract-conform.sh` | 实装 |
+| OS-CHK-IRON-03 [IND] 隔离 | `ci/checks/kernel_scope.py`、`ci/gates/coupling-scan.sh` | 实装（按仓边界口径） |
+| OS-CHK-IRON-04 主流发行版兼容 | `ci/gates/distro-lint.sh` | 部分实装 |
+| OS-CHK-DOC-18/19、CODE-08、IRON-18 | — | 规划态 |
+| 零桩 | `ci/checks/no_stub.py` | 实装 |
+| 死代码 | `ci/checks/dead_code.py` | 实装 |
+| 重复率与圈复杂度 | `ci/checks/quality_metrics.py` | 实装（棘轮） |
+| workflow 薄化与命名 | `ci/checks/check_workflows.py` | 实装 |
+| 提交信息卫生 | `ci/checks/commit_msg.py` | 实装 |
+| UAPI 字节冻结 | `ci/checks/abi_snapshot.py` | 实装 |
+
+### 5.4 检查报告格式
+
+**规划态（0.0.5 未实装）**：下为按规范编号汇总的目报格式，0.0.5 的 `ci/lint.sh` 按检查组输出 `通过`／错误行，尚未按 OS-CHK-* 编号汇总。
 
 **合格报告**：
 ```
@@ -2124,6 +2159,8 @@ scripts/
 ---
 
 ## 6. 规范编号体系
+
+> §6 各表的"检查脚本"列是规则的目标实现名；0.0.5 的实际执行者以 §5.3 对照表为准，未列入执行者的规则属规划态。
 
 ### 6.1 文档规范编号（OS-CHK-DOC-*）
 
@@ -2167,10 +2204,12 @@ scripts/
 
 ### 7.1 0.1.1 版本（奠基）
 
+> **0.0.5 实况**：`scripts/` 目录从未落地；实际检查器在 `ci/checks/` 与 `ci/gates/`，覆盖范围见 §5.3。下列复选框保留为历史路线图，不再代表当前状态。
+
 - [x] 建立规范编号体系（STD-DOC/STD-CODE/STD-IRON）
-- [x] 定义检查脚本目录结构
-- [ ] 编写全部 16 个检查脚本
-- [ ] 集成到 CI/CD 流水线
+- [ ] 定义检查脚本目录结构（改为 `ci/` 三层结构落地）
+- [ ] 编写全部 16 个检查脚本（实际实现 13 个判定器/门禁，见 §5.3）
+- [x] 集成到 CI/CD 流水线（`os-chk-verify.yml` → `ci/lint.sh`）
 - [ ] 完成首次全量检查并修复违规
 
 ### 7.2 1.0.1 版本（开发）
@@ -2182,6 +2221,8 @@ scripts/
 - [x] R-04 seL4 借鉴检查规则增补（OS-CHK-DOC-18/19 + OS-CHK-IRON-18 + OS-CHK-CODE-08，规则内容已展开，依赖 R-01/R-02/R-03 落地后激活完整检查）
 
 ### 7.3 检查频率
+
+0.0.5 的实际触发方式：`ci/lint.sh` 在每次提交与 PR 上由 `os-chk-verify.yml` 执行；零桩、死代码、度量、文件头、workflow 约束均在该脚本内。下表未实装的行按规划态理解。
 
 | 检查类型 | 频率 | 触发 |
 |----------|------|------|
@@ -2406,9 +2447,9 @@ SPDX 标识**必须**使用与文件类型匹配的注释样式：
 
 ## 4. CI 分类检查脚本
 
-### 4.1 spdx-check-classified.sh 脚本
+### 4.1 参考实现（规划态）
 
-agent-linux CI 使用以下脚本按 5 类许可证分类校验所有文件：
+0.0.5 **没有** 5 类许可证分类校验器。实际执行者是 `ci/checks/header_lint.py`（经 `ci/lint.sh` 调用）：判据 H001/H002 只检查文件头前 10 行内存在非空的 `SPDX-License-Identifier:` 与版权行，不校验许可证字符串是否与内核态/用户态分类匹配。本节脚本是分类校验的目标实现，属规划态。
 
 ```bash
 #!/bin/bash
@@ -2539,29 +2580,26 @@ exit 0
 
 ### 4.2 CI 集成
 
+0.0.5 的实际入口（`.github/workflows/os-chk-verify.yml` → `ci/lint.sh` → `ci/checks/header_lint.py`）：
+
 ```yaml
-# 文件: .github/workflows/ci.yml
-spdx-check:
-  stage: lint
-  image: bash:latest
-  script:
-    - ./scripts/airymax/spdx-check-classified.sh
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+- name: 文件头许可证与版权
+  run: python3 ci/checks/header_lint.py
 ```
 
 ### 4.3 Makefile 集成
+
+0.0.5 不提供 `make spdx-check` 目标；等价入口是 `bash ci/lint.sh`（全部检查）或上面的单点命令。
 
 ```makefile
 # SPDX-License-Identifier: GPL-2.0
 # 文件: Makefile（agent-linux 仓库根）
 
-.PHONY: spdx-check
+.PHONY: lint
 
-## spdx-check: 按 5 类许可证分类校验所有文件 SPDX 合规
-spdx-check:
-	@echo "  CHECK   SPDX-License-Identifier (5-class matrix)"
-	@./scripts/airymax/spdx-check-classified.sh
+## lint: 仓库级检查（文件头、命名、零桩、死代码、度量、workflow）
+lint:
+	bash ci/lint.sh
 ```
 
 ---
@@ -2570,7 +2608,7 @@ spdx-check:
 
 ### 5.1 SPDX 标签检查规则
 
-本文档 Part III STD-CODE-01 的 SPDX 检查须按本卷 §1.1 的 5 类许可证标识进行分类校验：
+本文档 Part III STD-CODE-01 的 SPDX 检查须按本卷 §1.1 的 5 类许可证标识进行分类校验。0.0.5 的执行者 `header_lint.py` 只验证存在性，分类取值校验属规划态。
 
 | 检查项 | 合格标准 |
 |--------|----------|

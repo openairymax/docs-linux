@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux OS 层契约规范总览
 > **文档定位**：agent-linux（AirymaxOS）OS 层契约规范体系的入口与索引\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[工程标准规范手册](../00-engineering-standards-handbook.md)\
 > **编号权威**：[09-ssot-registry.md §3](../09-ssot-registry.md)\
 > **SSoT 依赖声明**：本子目录的规则编号登记于 [09-ssot-registry.md §3](../09-ssot-registry.md)。其中 `contracts.md`（Part III 日志格式契约）为日志格式与传输管道的唯一 SSoT。
@@ -236,6 +236,8 @@ agent-linux OS 层契约在 MAJOR 版本内提供以下 ABI 兼容性保证：
 
 ### 5.3 兼容性测试
 
+**规划态（0.0.5 未实装）**：下表工具与目录在源码树中均不存在；0.0.5 的契约一致性由 `ci/checks/contract_conform.py`（契约册 ↔ 代码投影逐项相等）与 `ci/gates/kernel-uapi.sh`（UAPI 字节冻结）承担，不覆盖系统调用编号表与 IPC 128B 布局。
+
 | 测试类型 | 覆盖范围 | 工具 | 频率 |
 |---------|---------|------|------|
 | 系统调用编号校验 | 全部 548-571 编号 | `scripts/check_syscall_numbers.sh` | 每次 PR |
@@ -410,6 +412,7 @@ flowchart TD
 | 0.1.1 | 2026-07-13 | seL4 SEL4-01~08 + 6 项新发现设计模式对齐 + [SC] 物理宿主 Tab 8 缩进验证 |
 | 1.0.1 | 2027-XX-XX | 首个开发版本（契约实现与代码同步验证） |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
+| v1.0.2 | 2026-12-10 | §5.3 兼容性测试按 0.0.5 实况标注规划态，补记实际判定器 contract_conform.py 与 kernel-uapi.sh |
 
 ---
 
