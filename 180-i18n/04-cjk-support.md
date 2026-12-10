@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）CJK 支持详细设计
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）中文/日文/韩文（CJK）显示与输入支持详细设计\
-> **文档版本**：v1.0.1\
-> **最后更新**： 2026-07-21\
+> **文档版本**：v1.0.2\
+> **最后更新**： 2026-12-10\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0
@@ -297,6 +297,21 @@ airymaxos-fonts-cjk-common-1.0.1-1.noarch.rpm    # 通用 CJK（共享字形）
 └── SarasaMonoKR-Regular.ttf          # 韩文等宽
 ```
 
+> **0.0.5 实装口径（2026-12-10）**：上面的 `airymaxos-fonts-cjk-*` 五子包与
+> Sarasa Mono 是设计目标，0.0.5 尚未实装。0.0.5 直接消费 openEuler
+> 24.03 LTS-SP3 仓库的字体包：正文用 `google-noto-sans-cjk-sc-fonts`
+> （经 `wqy-zenhei-fonts`／`dejavu-fonts` 兜底），**等宽 CJK 用
+> `google-noto-sans-mono-cjk-sc-fonts`**（noarch，三架构同包）。
+>
+> 等宽族是终端字距的关键：镜像此前没有任何等宽 CJK 族，mate-terminal 取
+> `org.mate.interface monospace-font-name` 默认值 `Monospace 10` 时被解析成
+> DejaVu Sans Mono，汉字回退到非等宽的文泉驿，汉字步进与相邻西文对不齐。
+> Noto Sans Mono CJK SC 按「西文半角、汉字全角」2:1 设计（`unitsPerEm=1000`，
+> `M/i/W/0` 宽 500，汉字与全角标点宽 1000），中英混排严格对齐。
+> `99-airymaxos-default.gschema.override` 把该键设为
+> `'Noto Sans Mono CJK SC 12'`，comps 桌面组
+> 同批把字体包列为必备，两者缺一都会回落到 DejaVu。
+
 ### 3.2 fontconfig 配置
 
 ```xml
@@ -468,6 +483,23 @@ int airy_terminal_center_print(WINDOW *win, int row, int max_col,
 }
 ```
 
+### 4.4 控制台 VT 与开机 TUI 字体
+
+桌面终端之外，还有两处文本面跑在 Linux 控制台（VT）上、没有自带字形：
+登录前的控制台与 boot TUI（向 tty1 写 ANSI 的全 Rust 程序，界面文案全 ASCII）。
+这两处的可读性只由 kbd 控制台点阵字体决定。
+
+0.0.5 之前用 `latarcyrheb-sun32`（16x32），它只是 8x16 的整倍放大：笔画固定
+4px、`H` 墨迹占满 14/16 字宽，中英混排又粗又挤。0.0.5 随 `airymaxos-release`
+携带 Terminus 4.49.1 的 `ter-132n`（PSF2，16x32，SIL OFL 1.1，安装到
+`/usr/lib/kbd/consolefonts/`）：同为 180x56 的版面，但按 16x32 原生绘制，
+笔画 2px、字形 13/16，字距与笔画比例回到可读区间。
+
+控制台字体由 `desktop/console-font.sh` 只定义一次（默认值、路径与日志），
+`%post` 与 kickstart 各调用一次；`%check` 断言文件存在、gzip 完整与 PSF2
+魔数 `72b5`。VT 不加载 CJK 字形是既定边界（内核控制台无 CJK 字体支撑），
+故 boot TUI 界面文案保持纯 ASCII，中文只出现在注释与测试。
+
 ---
 
 ## 5. CJK 输入法集成
@@ -496,6 +528,30 @@ gsettings set org.freedesktop.ibus.general preload-engines \
 # 切换输入法快捷键（Super + Space）
 gsettings set org.freedesktop.ibus.general.hotkey triggers \
     "['<Super>space']"
+```
+
+> **0.0.5 实装口径（2026-12-10）**：0.0.5 只交付 **IBus + `ibus-libpinyin`**
+> 中文拼音引擎；`ibus-anthy`（日文）与 `ibus-hangul`（韩文）未进镜像，上面的
+> 安装与 `preload-engines` 示例中的后两者属设计目标。镜像实际值为
+> `preload-engines=['libpinyin','xkb:us::eng']`、`engines-order` 同步，
+> 由 `99-airymaxos-default.gschema.override` 给出；`GTK_IM_MODULE`／
+> `QT_IM_MODULE`／`XMODIFIERS` 由 `xinitrc.d/70-airymax-im.sh` 导出，
+> `ibus-daemon -drx` 由 autostart 拉起。微信输入法没有 Linux 版，无法内置。
+
+拼音引擎的开箱参数同样落在 override 的
+`[com.github.libpinyin.ibus-libpinyin.libpinyin]` 段（键名与类型取自包内
+gschema，非推断值）：
+
+```ini
+lookup-table-page-size=7      ; 一页 7 个候选，横向候选窗少翻页
+comma-period-page=true        ; 逗号/句号翻页
+suggestion-candidate=true     ; 联想候选
+fuzzy-pinyin=true             ; 只开平翘舌 z-zh / c-ch / s-sh
+fuzzy-pinyin-an-ang=false     ; 显式关闭上游默认开启的噪声子键
+fuzzy-pinyin-en-eng=false
+fuzzy-pinyin-in-ing=false
+fuzzy-pinyin-f-h=false
+fuzzy-pinyin-l-n=false
 ```
 
 ### 5.2 输入法配置文件
@@ -527,6 +583,12 @@ keyboard = "2-set"
 auto-reorder = true
 word-commit = false
 ```
+
+> **0.0.5 实装口径（2026-12-10）**：`/etc/agentrt/ibus/config.ini` 未落地。
+> 0.0.5 的输入法默认值**单一事实源**是 `99-airymaxos-default.gschema.override`
+> （经 `glib-compile-schemas` 编入 `/usr/share/glib-2.0/schemas/`），避免
+> 文件与 gsettings 两套默认值互相覆盖。上例中的 anthy／hangul 段随引擎未进
+> 镜像而暂不生效。
 
 ### 5.3 字体配置示例
 
