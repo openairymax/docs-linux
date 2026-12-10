@@ -236,13 +236,13 @@ agent-linux OS 层契约在 MAJOR 版本内提供以下 ABI 兼容性保证：
 
 ### 5.3 兼容性测试
 
-**规划态（0.0.5 未实装）**：下表工具与目录在源码树中均不存在；0.0.5 的契约一致性由 `ci/checks/contract_conform.py`（契约册 ↔ 代码投影逐项相等）与 `ci/gates/kernel-uapi.sh`（UAPI 字节冻结）承担，不覆盖系统调用编号表与 IPC 128B 布局。
+**规划态（0.0.5 未实装）**：下表 `scripts/` 工具与 `tests-linux/` 目录在源码树中均不存在；0.0.5 的契约一致性由 `ci/checks/contract_conform.py`（契约册 ↔ 代码投影逐项相等）与 `ci/gates/kernel-uapi.sh`（UAPI 字节冻结）承担。128B 消息头布局由 `kernel/include/uapi/linux/airymax/uapi_compat.h` 的 `static_assert` 在编译期强制，独立校验脚本仍属规划态。
 
 | 测试类型 | 覆盖范围 | 工具 | 频率 |
 |---------|---------|------|------|
-| 系统调用编号校验 | 全部 548-571 编号 | `scripts/check_syscall_numbers.sh` | 每次 PR |
-| IPC 消息头布局校验 | 128B 布局 | `static_assert` + `scripts/check_ipc_layout.sh` | 每次 PR |
-| 日志格式 Schema 校验 | JSON Schema | `scripts/validate_log_schema.py` | 每次 PR |
+| 系统调用编号校验 | 全部 548-571 编号 | `scripts/check_syscall_numbers.sh`（规划态） | 每次 PR |
+| IPC 消息头布局校验 | 128B 布局 | `static_assert`（已实装，`uapi_compat.h`）+ `scripts/check_ipc_layout.sh`（规划态） | 编译期 / 每次 PR |
+| 日志格式 Schema 校验 | JSON Schema | `scripts/validate_log_schema.py`（规划态） | 每次 PR |
 | 跨版本兼容性测试 | MAJOR 版本间 | `tests-linux/compat/` | 每次发布 |
 | 同源兼容性测试 | agentrt ↔ agent-linux | `tests-linux/homology/` | 每次发布 |
 
@@ -418,7 +418,7 @@ flowchart TD
 | 1.0.1 | 2027-XX-XX | 首个开发版本（契约实现与代码同步验证） |
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 | v1.0.2 | 2026-12-10 | §5.3 兼容性测试按 0.0.5 实况标注规划态，补记实际判定器 contract_conform.py 与 kernel-uapi.sh |
-| v1.0.3 | 2026-12-10 | §8.2 契约文档质量门禁补「0.0.5 实装边界」：链接有效性改指 `ci/checks/docs_links.py`，其余四项标注规划态并说明 contract_conform.py 不替代头文件对齐 |
+| v1.0.3 | 2026-12-10 | §5.3 逐行标注规划态脚本，补记 128B 布局由 `uapi_compat.h` 的 `static_assert` 编译期强制；§8.2 质量门禁补「0.0.5 实装边界」：链接有效性改指 `ci/checks/docs_links.py` |
 
 ---
 

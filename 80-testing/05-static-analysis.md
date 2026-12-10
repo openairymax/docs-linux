@@ -168,7 +168,9 @@ void airy_agent_state_set(int agent_id, int state)
 
 ### 2.4 `airy_sparse_rules`：Agent 专属 Sparse 规则
 
-agent-linux 扩展 Sparse 规则集，位于 `scripts/airy_sparse_rules/`：
+> **0.0.5 实装口径**：`scripts/airy_sparse_rules/` 与 §4.2 的 `scripts/coccinelle/airy/` 均为设计期目标目录，源码树没有 `scripts/` 目录。截至 0.0.5，Sparse／Coccinelle 规则集未进流水线；实际执行的静态检查是 `ci/lint.sh` 的 shellcheck、文件头、零桩、死代码扫描与 `ci/checks/*.py` 的度量。
+
+agent-linux 扩展 Sparse 规则集，位于 `scripts/airy_sparse_rules/`（规划态）：
 
 | 规则 ID | 检测内容 | 严重性 |
 |--------|---------|--------|
@@ -256,7 +258,7 @@ Linux 6.6 在 `scripts/coccinelle/` 下提供 80+ 规则，覆盖以下类别：
 
 ### 4.4 agent-linux 专属 Coccinelle 规则
 
-`scripts/coccinelle/airy/` 下定义 agent-linux 专属规则：
+`scripts/coccinelle/airy/` 下定义 agent-linux 专属规则（规划态，未实装）：
 
 ```cocci
 // scripts/coccinelle/airy/airy_agent_state_access.cocci
