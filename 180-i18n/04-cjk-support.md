@@ -299,9 +299,10 @@ airymaxos-fonts-cjk-common-1.0.1-1.noarch.rpm    # 通用 CJK（共享字形）
 
 > **0.0.5 实装口径（2026-12-10）**：上面的 `airymaxos-fonts-cjk-*` 五子包与
 > Sarasa Mono 是设计目标，0.0.5 尚未实装。0.0.5 直接消费 openEuler
-> 24.03 LTS-SP3 仓库的字体包：正文用 `google-noto-sans-cjk-sc-fonts`
-> （经 `wqy-zenhei-fonts`／`dejavu-fonts` 兜底），**等宽 CJK 用
-> `google-noto-sans-mono-cjk-sc-fonts`**（noarch，三架构同包）。
+> 24.03 LTS-SP3 仓库的字体包：正文中文由 `wqy-microhei-fonts`（主）与
+> `wqy-zenhei-fonts`（兜底）承担，西文由 `dejavu-fonts`／`liberation-fonts`
+> 承担；0.0.5 新增的只有**等宽 CJK `google-noto-sans-mono-cjk-sc-fonts`**
+> （noarch，三架构同包）。
 >
 > 等宽族是终端字距的关键：镜像此前没有任何等宽 CJK 族，mate-terminal 取
 > `org.mate.interface monospace-font-name` 默认值 `Monospace 10` 时被解析成
