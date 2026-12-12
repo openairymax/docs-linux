@@ -328,7 +328,7 @@ agent-linux 遵循 FHS（Filesystem Hierarchy Standard）3.0：
 | /opt/agentrt/ | 可选组件 | ✓（FHS 可选） |
 
 > `agentctl` 随 `airymaxos-system` 安装到 `/usr/bin/agentctl`，但当前只实现
-> 横幅／版本／`-s` 状态三项（读 `/proc/airy/status`）。本分册里其余以
+> 横幅／版本／`-s` 状态三项（读 `/proc/airy/fault_log`）。本分册里其余以
 > `agentctl` 开头的命令是对目标命令行接口的描述，尚未实现。
 
 ### 8.2 发行版特定路径适配
