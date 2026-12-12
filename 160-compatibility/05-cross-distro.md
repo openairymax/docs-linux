@@ -327,8 +327,9 @@ agent-linux 遵循 FHS（Filesystem Hierarchy Standard）3.0：
 | /usr/sbin/macro_d 等 | 系统守护进程 | ✓ |
 | /opt/agentrt/ | 可选组件 | ✓（FHS 可选） |
 
-> `agentctl` 尚未进镜像（登记为 CA-011）：本分册里以 `agentctl` 开头的
-> 命令是对未来命令行接口的描述，当前版本不提供该可执行文件。
+> `agentctl` 随 `airymaxos-system` 安装到 `/usr/bin/agentctl`，但当前只实现
+> 横幅／版本／`-s` 状态三项（读 `/proc/airy/status`）。本分册里其余以
+> `agentctl` 开头的命令是对目标命令行接口的描述，尚未实现。
 
 ### 8.2 发行版特定路径适配
 
@@ -654,7 +655,8 @@ sudo cat /sys/kernel/security/airy/policy
 
 ### 21.1 兼容性测试矩阵
 
-> `agentctl` 尚未进镜像（CA-011，见 §8.1）。当前兼容性验证由镜像构建的
+> `agentctl` 已随 `airymaxos-system` 进镜像，但 `test compat` 子命令尚未实现
+> （`agentctl -h` 只有横幅／版本／状态三项）。当前兼容性验证由镜像构建的
 > 三架构作业与 qemu 交叉线承担，下列命令是目标接口。
 
 ```bash
