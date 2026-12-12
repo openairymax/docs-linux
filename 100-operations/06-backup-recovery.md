@@ -53,7 +53,7 @@ AirymaxOS 备份对象分为五大类：
 | Agent 状态 | Agent 元数据、运行状态、调度参数 | `/var/lib/airy/agents/<id>/` | P0 |
 | 记忆数据 | MemoryRovol L3/L4 记忆 | `/var/lib/airy/memory/l3/`、`/var/lib/airy/memory/l4/` | P0 |
 | 配置文件 | 系统配置、daemon 配置、阈值 | `/etc/agentrt/` | P0 |
-| 监控数据 | audit_d 聚合数据、事件日志 | `/var/lib/airy/monitor/`、`/var/lib/airy/incidents/` | P1 |
+| 监控数据 | 事件台账与告警快照（audit_d 聚合器未实现，目录通常为空） | `/var/lib/airy/monitor/`、`/var/lib/airy/incidents/` | P1 |
 | 安全数据 | sec_d 密钥库、审计日志 | `/etc/agentrt/keys/`、`/var/log/airy/` | P0 |
 
 ### 2.2 不备份的对象

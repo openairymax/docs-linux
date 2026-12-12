@@ -7,6 +7,11 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 > **最后更新**： 2026-12-10\
 > **上级文档**：[100-operations README](README.md)
 
+> **实现状态（0.0.5）**：本版交付的是 `airy-station`（TUI、单次快照、
+> JSON 输出）与 `system/ops` 下的运维包。文中 RPC 取数、Web UI、
+> 告警实时流、插件机制与 `/etc/airy/monitor/` 配置树均为规划，尚无
+> 实现；面板字段只列内核与用户态真实发布的节点。
+
 ---
 
 ## 1. 概述
@@ -173,28 +178,33 @@ Web UI 适合远程访问与多人协作场景，TUI 适合终端操作与轻量
 
 ### 4.1 功能概述
 
-实时监控面板展示 AirymaxOS 全系统状态，数据来源：
+实时监控面板展示 AirymaxOS 全系统状态，0.0.5 的数据来源：
 
-- **daemon 状态**：通过 RPC 从 macro_d 获取。
-- **Agent 列表**：通过 RPC 从 macro_d 获取。
-- **系统资源**：读取 `/sys/airy/monitor/system/**`。
-- **告警**：订阅 `/dev/airy_alert` 实时流。
+- **daemon 状态**：读 `/sys/airy/daemons/macro_d/*`；其余 daemon 的存活
+  由用户态自己掌握，内核不发布节点。
+- **Agent 统计**：读 `/proc/airy/agents/`（计数）与
+  `/proc/airy/agents/<id>/{token_stats,memory_stats}`。
+- **系统资源**：读 `/sys/airy/{ipc,sched}/stats` 与 `/sys/airy/superv/*`。
+- **告警**：读 `/proc/airy/fault_log`（peek 语义）；`/dev/airy_alert`
+  实时流尚未发布。
 
 ### 4.2 子面板
 
 #### 4.2.1 Daemons 子面板
 
-展示 12 daemon 的实时状态：
+展示内核托管的 daemon 状态。0.0.5 只有 `macro_d` 一行，字段与 sysfs
+节点一一对应：
 
 | 字段 | 说明 | 数据源 |
 |------|------|--------|
-| 名称 | daemon 名称 | macro_d |
-| 状态 | ●(alive)/○(dead) | macro_d |
-| CPU% | CPU 占用率 | `/sys/airy/monitor/daemons/<name>/cpu_pct` |
-| 内存 | RSS 占用 | `/sys/airy/monitor/daemons/<name>/rss_bytes` |
-| 健康分 | 0-100 | `/sys/airy/monitor/daemons/<name>/health_score` |
-| 重启次数 | 累计重启 | `/sys/airy/monitor/daemons/<name>/restart_count` |
-| 心跳 | 距上次心跳 ms | `/sys/airy/monitor/daemons/<name>/last_heartbeat_ms` |
+| 名称 | daemon 名称（`macro_d`） | `/sys/airy/daemons/` 目录名 |
+| 状态 | `status` / `state` 原文 | `.../macro_d/status`、`.../state` |
+| PID | 监管进程号 | `.../macro_d/pid` |
+| 运行时长 | 已运行毫秒 | `.../macro_d/uptime_ms` |
+| 心跳 | 距上次心跳毫秒 | `.../macro_d/last_heartbeat_ms` |
+
+CPU%、RSS、健康分与重启次数没有内核数据源，0.0.5 不展示；它们需要
+用户态埋点，尚未实现。
 
 支持点击 daemon 查看详情（调度参数、依赖关系、最近日志）。
 

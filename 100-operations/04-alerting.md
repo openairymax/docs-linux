@@ -405,7 +405,8 @@ audit_d 实时监控告警速率，当满足以下任一条件时进入"风暴�
 
 - WARNING/INFO 告警自动应用 5 分钟抑制窗口（max_emit=1）。
 - CRITICAL 告警保留，但 message 截断为 64 字节。
-- 风暴状态写入 `/sys/airy/monitor/aggregate/alert_storm_active`，供 devstation 展示。
+- 风暴状态由告警进程自身维护，内核不发布对应节点；需要跨进程观看时
+  由告警进程写自己的状态文件（规划）。
 - 风暴结束后（告警速率回落至阈值以下 5 分钟）退出风暴模式，发送 1 条 INFO 告警"风暴结束摘要"。
 
 ---

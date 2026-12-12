@@ -7,6 +7,12 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 > **最后更新**： 2026-07-21\
 > **上级文档**：[100-operations README](README.md)
 
+> **实现状态（0.0.5）**：第 4 章描述的是内核当前发布的观测面，可直接
+> 读取；第 2.1 节中标注「未实现」的采集源、第 3 章的指标命名与导出、
+> 第 5 章的采集线程与埋点接口、第 6/7 章的聚合与告警均为规划，内核
+> 与用户态都还没有对应实现。可用的观测工具是 `airymaxmon`（周期打印）
+> 与 `airy-station`（单次快照），二者只读上述真实节点。
+
 ---
 
 ## 1. 概述
@@ -56,9 +62,10 @@ AirymaxOS 监控体系采用「双通道 + 一聚合」架构：
          │
          ▼
 ┌────────────────────────────┐
-│  /sys/airy/monitor/        │
+│  /sys/airy/（内核观测面）   │
+│  /proc/airy/（故障与统计）  │
 │  systemd journal           │
-│  RPC 查询接口              │
+│  RPC 查询接口（规划）       │
 └────────────────────────────┘
 ```
 
@@ -86,18 +93,18 @@ AirymaxOS 监控体系采用「双通道 + 一聚合」架构：
 
 | Daemon | 职责 | 关键监控项 | 采集来源 |
 |--------|------|-----------|----------|
-| macro_d | 统一监管 | 监管的子 daemon 数、重启次数、心跳超时数 | A-ULS 内部计数器 |
-| logger_d | 统一日志 | Ring Buffer 占用率、丢弃日志数、写入 QPS | A-ULP 内部计数器 |
-| config_d | 统一配置 | 配置加载耗时、热更新次数、校验失败数 | A-UCS 内部计数器 |
-| gateway_d | 网关 | 连接数、请求 QPS、错误率、握手延迟 | daemon 埋点 |
-| sched_d | 调度 | 调度延迟分位、SCHED_DEADLINE miss 次数 | ftrace tracepoint |
-| vfs_d | 文件系统 | IOPS、fsync 延迟、缓存命中率 | /proc/fs/airyvfs/ |
-| net_d | 网络 | 收发字节、重传率、连接跟踪表占用 | /proc/net/airy/ |
-| mem_d | 内存 | L1-L4 记忆占用、defrag 频次、淘汰量 | /sys/airy/memory/ |
-| cogn_d | 认知 | Token 消耗速率、推理队列长度、上下文切换数 | daemon 埋点 |
-| sec_d | 安全 | LSM hook 命中数、拒绝事件数、密钥访问次数 | LSM hook 计数器 |
-| audit_d | 审计聚合 | 自身入队/出队速率、聚合耗时、存储占用 | audit_d 自监控 |
-| dev_d | 设备管理 | 已注册设备数、热插拔事件数、驱动加载耗时 | /sys/airy/devices/ |
+| macro_d | 统一监管 | 监管的子 daemon 数、重启次数、心跳超时数 | `/sys/airy/daemons/macro_d/{status,state,pid,uptime_ms,last_heartbeat_ms}` |
+| logger_d | 统一日志 | Ring Buffer 占用率、丢弃日志数、写入 QPS | `/sys/airy/log/`（`stats`、`ring_buffer/*`） |
+| config_d | 统一配置 | 配置加载耗时、热更新次数、校验失败数 | 未实现（无内核节点、无聚合接口） |
+| gateway_d | 网关 | 连接数、请求 QPS、错误率、握手延迟 | 未实现（仅用户态自报） |
+| sched_d | 调度 | 调度延迟分位、SCHED_DEADLINE miss 次数 | `/sys/airy/sched/{stats,class_stats}` |
+| vfs_d | 文件系统 | IOPS、fsync 延迟、缓存命中率 | 未实现（无 `/proc/fs/airyvfs/`） |
+| net_d | 网络 | 收发字节、重传率、连接跟踪表占用 | 未实现（无 `/proc/net/airy/`） |
+| mem_d | 内存 | L1-L4 记忆占用、defrag 频次、淘汰量 | `/proc/airy/agents/<id>/memory_stats`（按 Agent，非按 daemon） |
+| cogn_d | 认知 | Token 消耗速率、推理队列长度、上下文切换数 | `/proc/airy/agents/<id>/token_stats`（按 Agent）；推理队列未实现 |
+| sec_d | 安全 | LSM hook 命中数、拒绝事件数、密钥访问次数 | `/sys/airy/sec/{stats,lsm}` |
+| audit_d | 审计聚合 | 自身入队/出队速率、聚合耗时、存储占用 | 未实现（无聚合器运行） |
+| dev_d | 设备管理 | 已注册设备数、热插拔事件数、驱动加载耗时 | `/sys/airy/superv/device`（只有绑定状态，无计数） |
 
 每个 daemon 的健康状态以三元组表示：`(liveness, readiness, health_score)`：
 
@@ -119,6 +126,10 @@ Agent 是 AirymaxOS 的一等公民，监控粒度细到单 Agent 级别：
 | IPC 流量 | tx_msgs、rx_msgs、avg_latency | 100ms | A-IPC 链路诊断 |
 | 错误统计 | error_count、last_error_code | 事件驱动 | A-UEF 错误码追踪 |
 
+0.0.5 落地的只有 Token 与记忆两列：`/proc/airy/agents/<id>/token_stats`
+与 `memory_stats`。生命周期、CPU/RSS、调度属性与 IPC 流量没有内核
+节点，需要用户态采集，尚未实现。
+
 ### 2.3 系统资源
 
 | 资源 | 监控项 | 采集源 |
@@ -127,7 +138,7 @@ Agent 是 AirymaxOS 的一等公民，监控粒度细到单 Agent 级别：
 | 内存 | RSS、Cache、Swap、Slab、MemAvailable | /proc/meminfo |
 | 磁盘 | 各挂载点使用率、IOPS、队列深度 | /proc/diskstats |
 | 网络 | 各 NIC 收发字节、丢包率、TCP 重传率 | /proc/net/dev、/proc/net/snmp |
-| IPC | io_uring 队列占用、SHM 段数、消息队列长度 | /proc/sys/airy/ipc/ |
+| IPC | io_uring 队列占用、SHM 段数、消息队列长度 | `/sys/airy/ipc/{stats,capabilities}` |
 | 内核 | softirq、hardirq、runnable tasks | /proc/softirqs、/proc/interrupts |
 
 ---
@@ -202,75 +213,71 @@ Agent 是 AirymaxOS 的一等公民，监控粒度细到单 Agent 级别：
 
 ---
 
-## 4. /sys/airy/monitor/ 接口设计
+## 4. 内核观测面接口（`/sys/airy`、`/proc/airy`）
 
-### 4.1 接口层次结构
+### 4.1 真实层级
 
 ```
-/sys/airy/monitor/
-├── daemons/
-│   ├── macro_d/
-│   │   ├── liveness          # 0/1
-│   │   ├── readiness         # 0/1
-│   │   ├── health_score      # 0-100
-│   │   ├── cpu_pct           # 单次读触发快照
-│   │   ├── rss_bytes
-│   │   ├── restart_count
-│   │   ├── last_heartbeat_ms # 距离上次心跳毫秒数
-│   │   └── stats             # 完整 JSON 快照
-│   ├── logger_d/
-│   │   └── ...
-│   └── ... (12 daemon 各一目录)
-├── agents/
-│   ├── 1/
-│   │   ├── state
-│   │   ├── cpu_pct
-│   │   ├── rss_bytes
-│   │   ├── token_input_total
-│   │   ├── token_output_total
-│   │   ├── mem_l1_bytes
-│   │   ├── mem_l2_bytes
-│   │   ├── ipc_tx_msgs
-│   │   ├── ipc_rx_msgs
-│   │   ├── ipc_avg_latency_ms
-│   │   └── stats
-│   └── 2/ ...
-├── system/
-│   ├── cpu/
-│   │   ├── utilization
-│   │   ├── loadavg
-│   │   ├── runnable_tasks
-│   │   └── ctxt_switch_rate
-│   ├── memory/
-│   │   ├── available_pct
-│   │   ├── slab_bytes
-│   │   └── airy_l3_bytes
-│   ├── ipc/
-│   │   ├── avg_latency_ms
-│   │   ├── p99_latency_ms
-│   │   └── ring_depth_pct
-│   └── sched/
-│       ├── latency_p99_ms
-│       └── dl_miss_total
-└── aggregate/
-    ├── top10_cpu_agents      # 实时 Top10 CPU 占用 Agent
-    ├── top10_mem_agents
-    ├── alert_count_5m        # 过去 5 分钟告警计数
-    └── uptime_total
+/sys/airy/
+├── version                                   # 观测面版本
+├── events/
+│   ├── abi                                   # uevent ABI 版本
+│   ├── transport                             # 事件传输方式
+│   └── catalog                               # 事件号目录
+├── ipc/
+│   ├── stats                                 # error / backpressure / fast_ratio_pct
+│   └── capabilities                          # 能力桶占用
+├── sched/
+│   ├── stats                                 # total + 按调度策略细分
+│   └── class_stats                           # 调度类计数
+├── sec/
+│   ├── stats                                 # 拒绝/审计计数
+│   └── lsm                                   # LSM 挂载状态
+├── superv/
+│   ├── stats                                 # 监管计数
+│   ├── micro                                 # 微监督器状态
+│   ├── macro                                 # 宏监督器状态
+│   └── device                                # 设备绑定状态
+├── log/
+│   ├── stats
+│   └── ring_buffer/
+│       ├── size_kb
+│       ├── used_kb
+│       ├── overrun
+│       └── write_rate
+└── daemons/
+    └── macro_d/
+        ├── status
+        ├── state
+        ├── pid
+        ├── uptime_ms
+        └── last_heartbeat_ms
+
+/proc/airy/
+├── fault_log                                 # pending / lost + 事件行
+└── agents/<id>/
+    ├── token_stats
+    └── memory_stats
 ```
 
-### 4.2 接口语义
+### 4.2 与规划态的差距
 
-- **读语义**：所有数值文件支持单次 `cat` 读取，返回当前快照值。读操作不产生副作用。
-- **写语义**：除 `health_score` 由 macro_d 周期更新外，其余文件对用户态只读（0444 权限）。
-- **原子性**：所有数值读取使用 `seqlock` 保证读到一致的快照，避免撕裂。
-- **JSON stats**：`stats` 文件返回该对象的完整 JSON 快照，便于 devstation（详见 [10-devstation.md](10-devstation.md)）一次性拉取。
+- 没有 `monitor/` 中间层，也没有 `agents/`、`system/`、`aggregate/` 三个
+  子树；Agent 的 CPU、RSS 由用户态工具采集，不经内核节点。
+- `daemons/` 下只有 `macro_d`：内核只发布经 `/dev/airy_superv` 绑定的
+  进程，其余 daemon 的存活归用户态自己掌握。
+- 没有 `stats` 形式的 JSON 快照，也没有 `seqlock` 成套读；每个属性是
+  独立单值，两次读之间可能变化，需要跨字段一致读时应连续读两次比对。
+- `fault_log` 是 peek 语义：读一次返回当前环形区内容但不消费，重复读
+  得到同样结果。
+
+各属性对用户态只读（0444），读操作无副作用；轮询周期由读取方决定，
+`airymaxmon -i` 默认 5 秒。
 
 ### 4.3 接口性能
 
-- 单次读延迟 ≤50μs（命中 cache）。
-- 全量 `cat /sys/airy/monitor/**` 在 12 daemon + 100 Agent 规模下 ≤50ms。
-- 接口实现使用 `kobj_attribute`，避免实现自定义 VFS 操作，与sched_tac 保持一致。
+未做基准，不承诺单次读时延与全量遍历时延；属性实现统一走
+`kobj_attribute`，与 `sched_tac` 的实现方式一致。
 
 ---
 
@@ -280,15 +287,16 @@ Agent 是 AirymaxOS 的一等公民，监控粒度细到单 Agent 级别：
 
 | 组件 | 角色 | 实现位置 | 数据通路 |
 |------|------|----------|----------|
-| ftrace 采集器 | 内核 tracepoint 抓取 | 内核模块 `airy_mon_ftrace.ko` | `trace_pipe` → macro_d |
-| sysfs 采集器 | sysfs 周期轮询 | macro_d 用户态线程 | 读 `/sys/airy/monitor/**` |
-| procfs 采集器 | procfs 周期轮询 | macro_d 用户态线程 | 读 `/proc/**` |
-| daemon 埋点 | 业务指标上报 | 12 daemon 各自实现 | io_uring CMD → logger_d |
-| LSM hook 计数器 | 安全事件计数 | 内核 LSM 钩子 | `/sys/airy/security/` |
+| ftrace 采集器 | 内核 tracepoint 抓取 | 未实现（无采集模块） | — |
+| sysfs 采集器 | 周期轮询 | `airymaxmon` | 读 `/sys/airy/**` |
+| procfs 采集器 | 单次快照 | `airy-station` | 读 `/proc/airy/**` |
+| daemon 埋点 | 业务指标上报 | 未实现（无 `airy_mon_emit()`） | — |
+| LSM hook 计数器 | 安全事件计数 | 内核观测面 | `/sys/airy/sec/{stats,lsm}` |
 
-### 5.2 ftrace 采集
+### 5.2 ftrace 采集（规划）
 
-macro_d 启动后通过 `tracefs` 启用以下 tracepoint：
+预设的 tracepoint 清单如下，0.0.5 没有采集进程去启用它们，需人工
+用 `perf` 或 `trace-cmd` 临时开启：
 
 ```
 sched:sched_switch
@@ -306,31 +314,20 @@ trace 输出通过 `trace_pipe` 流式读取，避免 ring buffer 溢出。解�
 
 ### 5.3 sysfs 与 procfs 采集
 
-macro_d 内置采集线程池（默认 4 线程），按如下周期轮询：
+`airymaxmon` 单进程周期读取，不做线程池：
 
-| 采集目标 | 周期 | 线程 |
-|----------|------|------|
-| `/sys/airy/monitor/daemons/**` | 1s | thread-0 |
-| `/sys/airy/monitor/agents/**` | 1s | thread-1 |
-| `/sys/airy/monitor/system/**` | 1s | thread-2 |
-| `/proc/stat`、`/proc/meminfo` 等 | 5s | thread-3 |
+| 采集目标 | 周期 | 读取方 |
+|----------|------|--------|
+| `/sys/airy/{ipc,sched}/stats` | 由 `-i` 决定，默认 5s | `airymaxmon` |
+| `/proc/airy/fault_log` | 同上 | `airymaxmon` |
+| `/proc/airy/agents/` 计数与 `token_stats`、`memory_stats` | 单次 | `airy-station` |
+| `/proc/stat`、`/proc/meminfo` 等 | 按需 | 读取方自行 |
 
-### 5.4 daemon 埋点上报
+### 5.4 daemon 埋点上报（规划）
 
-12 daemon 通过 A-IPC（Unified IPC）模块提供的 `airy_mon_emit()` 接口上报业务指标：
-
-```c
-struct airy_mon_metric {
-    char name[64];
-    uint64_t value;
-    uint8_t  type;   /* 0=counter, 1=gauge, 2=histogram */
-    uint64_t ts_ns;
-};
-
-int airy_mon_emit(const struct airy_mon_metric *m, size_t n);
-```
-
-底层实现复用 io_uring 的 `IORING_OP_URING_CMD`，将指标批量提交到 logger_d 的 ring buffer，避免 syscall 开销。
+0.0.5 没有埋点接口：内核与用户态都没有 `airy_mon_emit()` 一类上报
+函数，也没有指标批量提交通道。可用的替代是各 daemon 在需要时更新
+自己掌握的运行状态文件，由读取方直接读。
 
 ### 5.5 采集开销控制
 
@@ -351,7 +348,7 @@ audit_d daemon 是监控数据的唯一聚合层，承担以下职责：
 2. **降采样**：原始 100ms 采样数据按 1s/10s/1min 三档降采样，长期存储仅保留 1min 粒度。
 3. **关联**：将指标与同一时间窗的日志事件关联，输出"事件-指标"对照视图。
 4. **存储**：1min 粒度数据写入 `/var/lib/airy/monitor/`，保留 30 天。
-5. **导出**：通过 `/sys/airy/monitor/aggregate/` 与 RPC 接口对外暴露。
+5. **导出**：通过 RPC 接口对外暴露（规划；audit_d 聚合器与导出面都未实现）。
 
 ### 6.2 聚合数据模型
 
@@ -542,10 +539,11 @@ macro_d 在监控体系中承担"指标通道"角色：
 
 ### 11.1 访问控制
 
-- `/sys/airy/monitor/**` 默认 0444，所有用户可读。
-- `/sys/airy/monitor/aggregate/top10_*` 包含 Agent 标识，仅 `airy-monitor` 组可读（0640）。
-- `/var/lib/airy/monitor/` 目录 0750，属主 `airy:airy-monitor`。
-- RPC 查询接口需 mTLS 认证，证书由 sec_d 颁发。
+- `/sys/airy/**` 全部 0444 只读，内核不提供写入口，所有用户可读。
+- 观测面不含 Agent 上下文内容，只有计数，因此没有按组隔离的必要。
+- `/var/lib/airy/monitor/` 目录 0750，属主 `airy:airy-monitor`（该目录
+  当前没有生产者，audit_d 聚合器未实现）。
+- RPC 查询接口需 mTLS 认证，证书由 sec_d 颁发（规划）。
 
 ### 11.2 数据脱敏
 
