@@ -7,6 +7,12 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **核心约束**：IRON-9 v3 同源且部分代码共享——[SC] cognition_types.h 落地于 include/uapi/linux/airymax/（CoreLoopThree 阶段枚举 + Thinkdual 模式枚举 + LLM 推理阶段枚举 + 上下文结构 + Token 能效指标 + GPU/NPU 描述符），[SS] CoreLoopThree/Thinkdual/LLM 推理 API 语义同源，[IND] kthread 内核态/Wasm runtime/GPU-NPU 驱动独立实现
 
+> **实现状态（0.0.5）**：本文第 1-3 章的步骤由用户态 `airy-cogflow`
+> （`cognition/flow/`）执行，模式判定由 `airy-thinkdual` 给出。第 4 章
+> 的三 kthread 是设计目标，0.0.5 没有对应实现：内核不向树外模块导出
+> 符号，551 只记录相位而不驱动循环（判据见
+> `cognition/Documentation/coreloopthree.md` §2）。
+
 ---
 
 ## 1. 认知循环数据流概览
@@ -16,7 +22,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 - **System 1（快思考）**：处理简单、低风险、模板化任务，直接走「快速响应」路径，避免 LLM 调度开销，延迟 < 10ms（满足 NFR-P-001 实时反馈场景）。
 - **System 2（慢思考）**：处理复杂、高风险、需要规划的任务，走「认知层 → 增量规划 → 执行层 → 记忆卷载 → 反馈」完整闭环，延迟 < 100ms（满足 NFR-P-001 标准场景）。
 
-双系统通过复杂度评估器自动切换，切换阈值由策略文件配置，支持运行时热更新（FR-050）。整个循环由 `CoreLoopThree kthread` 在内核态驱动，避免用户态 ↔ 内核态上下文切换开销。
+双系统通过复杂度评估器自动切换，切换阈值由策略文件配置，支持运行时热更新（FR-050）。0.0.5 的循环由用户态 `airy-cogflow` 驱动，三相按序推进；内核只经系统调用 551 记录相位，不驱动循环。内核态 kthread 版本是设计目标，见第 4 章。
 
 认知循环数据流涉及 3 个子仓协同：
 
@@ -83,15 +89,20 @@ flowchart TD
 
 **步骤间数据传递**：
 
-- 步骤 1-3 在用户态 SDK 完成，通过 `airy_sys_call`（统一 capability invocation）系统调用进入内核。
-- 步骤 4-12 在内核态 CoreLoopThree kthread 中完成，避免上下文切换。
-- 步骤 7 的安全检查与步骤 9 的执行调度通过 kfifo 无锁环形队列异步解耦（kthread 间通信，非 io_uring）。
+- 步骤 1-3 在用户态 SDK 完成，模式判定由 `airy-thinkdual` 给出。
+- 步骤 4-12 在用户态 `airy-cogflow` 进程内按三相事件循环完成；
+  0.0.5 不经内核 kthread，内核只在相位推进时记录（系统调用 551）。
+- 步骤 7 的安全检查与步骤 9 的执行调度在进程内以函数调用同步衔接；
+  0.0.5 没有 kfifo，kthread 间异步解耦属于设计目标。
 
 ---
 
-## 4. CoreLoopThree kthread 数据流
+## 4. 内核态三 kthread 数据流（设计目标，0.0.5 未实现）
 
-CoreLoopThree kthread 是认知循环的内核态驱动器（FR-041），同源 agentrt coreloopthree。它在内核态以 sched_tac 策略（SCHED_FIFO 调度类）运行，避免用户态 ↔ 内核态上下文切换开销。
+内核态三 kthread 是认知循环的目标形态（FR-041），同源 agentrt
+coreloopthree：在 `sched_tac` 策略下以 SCHED_FIFO 运行，省去用户态 ↔
+内核态的往返。0.0.5 不提供该形态，本章保留为设计目标；恢复前提见
+`cognition/Documentation/coreloopthree.md` §3。
 
 ### 4.1 三个 kthread 分工
 
@@ -183,7 +194,9 @@ switching:
   audit: true
 ```
 
-策略热更新通过 `airy_sys_sched_ctl` 系统调用触发，更新时重新评估所有活动任务（NFR-S-007）。
+策略文件由 `airy-thinkdual` 解析并校验取值范围，`td_core_sync()`
+重新读取文件即完成生效（无专用系统调用）；0.0.5 不做全量任务重评，
+新策略只作用于后续判定（NFR-S-007 的重评能力未实现）。
 
 ---
 
@@ -199,7 +212,8 @@ switching:
 | DAG 节点执行失败 | 执行返回非零 | 调用补偿事务回滚 | 步骤 8 重新规划 |
 | 记忆卷载失败 | L1 写入失败 | 重试 3 次，告警 | 步骤 10 重试 |
 | 安全权限拒绝 | capability 检查失败 | 拒绝并审计，不重试 | 步骤 7 终止 |
-| kthread 崩溃 | health check | 重启 kthread，恢复任务 | 步骤 1 重新提交 |
+| kthread 崩溃（设计目标） | health check | 重启 kthread，恢复任务 | 步骤 1 重新提交 |
+| 进程异常退出（0.0.5） | 退出码 `CF_EXIT_*` | 由守护进程拉起，账本保留现场 | 步骤 1 重新提交 |
 | 资源不足 | ENOMEM | 触发 MGLRU 多代 LRU 回收 | 步骤 9 等待 |
 
 ### 6.2 补偿事务数据流
@@ -259,85 +273,56 @@ sequenceDiagram
 
 ## 8. 可观测性
 
-认知循环数据流通过 OpenTelemetry 全链路追踪 + Prometheus Metrics + 结构化 JSON 日志实现可观测性（NFR-O 系列）。
+0.0.5 的认知可观测面是两类落盘账本加原子计数器，没有
+OpenTelemetry span、Prometheus 端点与日志框架。目录由 `state` 参数
+决定，默认 `/run/airymax/cognition-flow` 与 `/run/airymax/thinkdual`。
 
-### 8.1 trace_id 贯穿
+### 8.1 trace 标识贯穿
 
-`trace_id` 在用户态 SDK 入口生成，贯穿 3 个 CoreLoopThree kthread，最终在记忆卷载完成时关闭：
+`cf_trace_gen()` 取 8 字节随机数生成 16 位十六进制标识，读不到
+`/dev/urandom` 时退化为时钟与进程号的混合；该标识写入每条事件与
+每条 L1 记忆记录，是同一轮运行的唯一关联键。
 
-```
-trace_id: abc123def456
-  span: sdk.submit           (用户态, 1ms)
-    span: kthread.cognition  (内核态, 50ms)
-      span: llm.invoke       (用户态, 45ms)
-      span: planner.expand   (内核态, 10ms)
-    span: kthread.execution  (内核态, 20ms)
-      span: wasm.execute     (用户态, 18ms)
-    span: kthread.memory     (内核态, 5ms)
-      span: l1.append        (内核态, 1ms)
-      span: l2.extract       (内核态, 2ms)
-      span: l3.graph         (内核态, 1ms)
-      span: l4.homology      (内核态, 1ms)
-```
+### 8.2 事件账本字段
 
-### 8.2 OpenTelemetry span 属性
+`events.ndjson` 一行一个 JSON，只追加不改写：
 
-每个 span 携带以下属性：
-
-| 属性 | 类型 | 说明 |
+| 字段 | 类型 | 说明 |
 |---|---|---|
-| `trace_id` | string | 链路追踪 ID |
-| `span_id` | string | 当前 span ID |
-| `parent_span_id` | string | 父 span ID |
-| `task_id` | string | 任务 ID |
-| `system_mode` | enum | system1 / system2 |
-| `agent_role` | string | Agent 角色 |
-| `model` | string | LLM 模型名 |
-| `dag_depth` | int | DAG 当前深度 |
-| `memory_layer` | enum | L1/L2/L3/L4 |
+| `v` | int | 账本格式版本，当前 1 |
+| `seq` | int | 本轮运行内递增序号 |
+| `trace` | string | 16 位十六进制追踪标识 |
+| `task` | string | 任务名 |
+| `type` | string | 事件类型 |
+| `mode` | string | `fast` / `slow` |
+| `phase` | string | 相位名（PERCEPT/THINK/ACT） |
+| `node` | string | DAG 节点名 |
+| `result` | string | 节点结果 |
+| `depth` | int | 节点在 DAG 中的深度 |
+| `count` | int | 节点总数 |
+| `attempt` | int | 重试次数 |
+| `score` | 定点 | 复杂度评分（三位小数） |
+| `budget_ms` | int | 本轮延迟预算 |
+| `ts_ms` | int | 墙钟毫秒时间戳 |
 
-### 8.3 Prometheus Metrics
+`memory.ndjson` 记录 L1 追加：`trace`、`task`、`layer`（当前只有
+`l1`）、节点数。
 
-关键 Metrics 指标（Prometheus 格式）：
+### 8.3 计数器与状态目录
 
-```prometheus
-# 认知循环延迟分布
-airy_cognition_latency_seconds{quantile="0.50"} 0.045
-airy_cognition_latency_seconds{quantile="0.99"} 0.095
-airy_cognition_latency_seconds{quantile="0.999"} 0.180
+| 文件 | 内容 |
+|---|---|
+| `flow-state` | `flows` / `fast` / `slow` / `nodes` / `repairs` / `aborts` |
+| `thinkdual/` 状态文件 | `decisions` / `fast` / `slow` / `last` |
 
-# System 1/2 切换次数
-airy_cognition_system1_hits_total 15420
-airy_cognition_system2_hits_total 3580
+计数器单独原子落盘，读状态不必回扫全量账本；两个工具的标准输出各
+打印一行汇总（`flows=… fast=… slow=…`，`decisions=… last=…`）。
 
-# 补偿事务触发次数
-airy_cognition_compensation_total 42
+### 8.4 尚未实现
 
-# DAG 平均深度
-airy_cognition_dag_depth_avg 4.2
-```
-
-### 8.4 结构化日志
-
-日志格式（JSON + ANSI 颜色）：
-
-```json
-{
-  "timestamp": "2026-07-06T10:30:45.123Z",
-  "level": "INFO",
-  "trace_id": "abc123def456",
-  "module": "coreloopthree.cognition",
-  "function": "airy_cognition_process",
-  "line": 142,
-  "message": "任务规划完成",
-  "context": {
-    "task_id": "task_xyz789",
-    "system_mode": "system2",
-    "plan_nodes": 15,
-    "estimated_time_ms": 4500
-  }
-}
-```
+OTel span 与属性、Prometheus 指标、分级日志（level/module/line）、
+内核侧相位 span 均未实现；仓库内也没有对应目录。当前可用的替代是
+`/proc/airy/fault_log`、`/sys/airy/{ipc,sched}/stats` 与上述账本。
 
 ---
 
@@ -351,14 +336,19 @@ agentrt 与 agent-linux 完全共享的契约定义：
 
 | 契约 | 内容 | 落地位置 |
 |------|------|---------|
+| Q16.16 定点类型 | `airy_q16_t` 与 `AIRY_Q16_*` 辅助宏 | `include/uapi/linux/airymax/cognition_types.h` |
 | CoreLoopThree 阶段枚举 | `AIRY_COG_PERCEPT/THINK/ACT`（3 项） | `include/uapi/linux/airymax/cognition_types.h` |
 | Thinkdual 模式枚举 | `AIRY_THINK_FAST/AIRY_THINK_SLOW`（2 项） | `include/uapi/linux/airymax/cognition_types.h` |
-| LLM 推理阶段枚举 | `LLM_STAGE_PREFILL/DECODE/SPECULATIVE`（3 项） | `include/uapi/linux/airymax/cognition_types.h` |
-| CoreLoopThree 上下文结构 | `airy_clt_ctx_t`（per-cpu 上下文） | `include/uapi/linux/airymax/cognition_types.h` |
-| Token 能效指标结构 | `airy_token_efficiency_t`（tokens/J、tokens/s） | `include/uapi/linux/airymax/cognition_types.h` |
-| GPU/NPU 能力描述符 | `airy_accel_capabilities_t`（VRAM/算力/带宽） | `include/uapi/linux/airymax/cognition_types.h` |
+| CoreLoopThree 配置结构 | `struct airy_cog_config`（置信阈值、中断优先级） | `include/uapi/linux/airymax/cognition_types.h` |
+| 降级块 | `AIRY_SC_FALLBACK`：CoreLoop→ACT-only、Thinkdual→FAST-only | `include/uapi/linux/airymax/cognition_types.h` |
+
+上下文结构、Token 能效指标与 GPU/NPU 描述符目前不在该头文件中，
+属后续版本契约（`cognition_types.h` 现无对应声明）。
 
 ### 9.2 [SS] 语义同源层（高层 API 语义同源（概念操作一致），签名因抽象层级不同而独立演进）
+
+下表右侧一列为设计目标；0.0.5 只有 551 相位记录落地，其余内核态
+入口尚未提供。
 
 | API | agentrt（用户态） | agent-linux（内核态） | 同源语义 |
 |-----|------------------|---------------------|---------|
@@ -411,9 +401,9 @@ agentrt 一致性检查遵循"全面推理 → 系统验证 → 确认不合理�
 |---|--------|------------------|---------------------|-----------|
 | 1 | [SC] 阶段枚举 | `AIRY_COG_PERCEPT/THINK/ACT` | 同源 `enum airy_cog_phase` | PASS 完全共享 |
 | 2 | [SC] 模式枚举 | `AIRY_THINK_FAST/AIRY_THINK_SLOW` | 同源 `enum airy_think_mode` | PASS 完全共享 |
-| 3 | [SC] 上下文结构 | `airy_clt_ctx_t` | 同源 `airy_clt_ctx_t` | PASS 完全共享 |
-| 4 | [SC] 能效指标结构 | `airy_token_efficiency_t` | 同源结构 | PASS 完全共享 |
-| 5 | [SC] GPU/NPU 描述符 | `airy_accel_capabilities_t` | 同源结构 | PASS 完全共享 |
+| 3 | [SC] Q16.16 定点类型 | `airy_q16_t` | 同源 `airy_q16_t` | PASS 完全共享 |
+| 4 | [SC] 配置结构 | `struct airy_cog_config` | 同源结构 | PASS 完全共享 |
+| 5 | [SC] 降级块 | `AIRY_SC_FALLBACK` | 同源宏 | PASS 完全共享 |
 | 6 | [SS] CLT_run 签名 | `airy_clt_run(ctx)` | 语义等价，实现独立 | PASS 语义同源 |
 | 7 | [SS] notify_phase 签名 | `airy_clt_notify_phase(ctx, phase)` | 语义等价 | PASS 语义同源 |
 | 8 | [SS] thinkdual_switch 签名 | `airy_thinkdual_switch(ctx, mode)` | 语义等价 | PASS 语义同源 |
@@ -425,7 +415,11 @@ agentrt 一致性检查遵循"全面推理 → 系统验证 → 确认不合理�
 | 14 | [IND] Wasm runtime | 用户态 Wasm 3.0（wasmtime） | 内核 eBPF 验证器风格独立实现 | PASS 独立正确 |
 | 15 | 跨平台兼容性 | 跨 Linux/macOS/Windows | 仅 Linux（agent-linux 专属） | PASS agentrt 保持跨平台，agent-linux 仅 Linux |
 
-**结论**：15 项检查全部 PASS。认知循环数据流与 agentrt coreloopthree 模块在 [SC] 共享契约层完全一致（阶段/模式/上下文/能效/GPU-NPU 5 项），[SS] 语义同源层 API 语义等价（5 项核心 API），[IND] 独立层正确分离（kthread/GPU-NPU 驱动/drm_sched/Wasm 内核态专属机制不污染 agentrt）。agentrt 设计无需修改，保持跨平台用户态；agent-linux 在 [IND] 独立层正确引入 kthread + GPU/NPU + drm_sched 内核加速路径，遵循 IRON-9 v3 同源且部分代码共享原则。
+**结论**：15 项检查全部 PASS。本表核对的是同源设计的一致性，不是
+0.0.5 的实现清单：右侧内核态各项除 551 相位记录外均为设计目标。
+[SC] 共享契约层 5 项（定点类型/阶段/模式/配置/降级）已落在
+`cognition_types.h`；[SS] 语义同源层 5 项 API 语义等价；[IND] 独立层
+正确分离，内核专属机制不污染 agentrt。
 
 ---
 
@@ -447,6 +441,7 @@ agentrt 一致性检查遵循"全面推理 → 系统验证 → 确认不合理�
 |---|---|---|---|
 | 0.1.1 | 2026-07-06 | 初始版本，定义认知循环数据流 12 步与双系统切换 | 工程规范委员会 |
 | 0.1.1 | 2026-07-07 | 新增 Copyright 头 + §9 IRON-9 v3 四层共享模型落地 + §10 agentrt 一致性检查（15 项全 PASS） | 工程规范委员会 |
+| 0.1.2 | 2026-12-12 | 按 0.0.5 实现订正：增实现状态块；第 4 章三 kthread 标为设计目标；§5.2 改为策略文件重读；§8 改为 NDJSON 账本与计数器；§9.1 删除头文件中不存在的契约 | 工程规范委员会 |
 
 ---
 

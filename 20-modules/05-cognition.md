@@ -12,6 +12,13 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 > **同源 agentrt**：coreloopthree + frameworks（CoreLoopThree + Thinkdual）\
 > **横切关注点**：认知循环贯穿调度（阶段通知）、IPC（推理提交）、eBPF（推理追踪）、记忆卷载（快照迁移）4 大数据流
 
+> **实现状态（0.0.5）**：本仓落地的是用户态三相循环 `flow/`
+> （`airy-cogflow`）与模式判定 `thinkdual/`（`airy-thinkdual`）。本文
+> 第 3、4 章中标为内核态 kthread 的部分是设计目标，0.0.5 没有对应
+> 模块：内核不向树外模块导出符号，551 只记录相位而不驱动循环（判据
+> 见 `cognition/Documentation/coreloopthree.md` §2）。Wasm runtime、
+> LLM 调度、GPU/NPU、超节点沙箱与具身智能同样尚未实现。
+
 ***
 
 ## 目录
@@ -96,20 +103,19 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 ```
 cognition/
-├── coreloopthree/          # CoreLoopThree kthread 实现 [SS]
-├── thinkdual/             # Thinkdual 双思考系统内核态加速 [SS]
-├── wasm-runtime/           # Wasm 3.0 runtime（安全沙箱）[IND]
-├── llm-scheduler/          # LLM 推理感知调度 [SS]
-├── gpu-npu/                # GPU/NPU 调度与池化 [IND]
-├── token-efficiency/       # Token 能效优化 [IND]
-├── super-node-sandbox/     # 超节点沙箱 [IND]
-├── embodied-ai/            # 具身智能支持 [IND]
-└── docs/
+├── flow/                  # 用户态三相循环，产物 airy-cogflow [SS]
+├── thinkdual/             # 复杂度评分与模式判定，产物 airy-thinkdual [SS]
+├── Documentation/         # coreloopthree、cognition-flow、thinkdual
+└── tests/                 # 随组件的 ctest 用例
 ```
 
-### 3.1 coreloopthree/（CoreLoopThree kthread 实现）\[SS]
+### 3.1 coreloopthree/（内核态 kthread 循环，设计目标）\[SS]
 
-参考 agentrt CoreLoopThree 设计，内核态基于 Linux 6.6 `kernel/kthread.c`（1562 行）kthread 机制：
+0.0.5 不提供该目录，循环跑在 `flow/`。以下为设计目标，恢复内核侧
+循环需要同时满足三条前提，见
+`cognition/Documentation/coreloopthree.md` §3。
+
+参考 agentrt CoreLoopThree 设计，内核态基于 Linux 6.6 `kernel/kthread.c` kthread 机制：
 
 - `clt-kmod`：内核模块，注册 kthread 执行 CoreLoopThree——`kthread_run()`/`kthread_should_stop()` \[SS]。
 - `perception-loop`：感知循环（输入采集）——阶段枚举 \[SC] 共享。

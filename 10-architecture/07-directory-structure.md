@@ -358,7 +358,7 @@ agent-linux/                       # 管理仓（独立 git repo，内含 9 个 
 - services/daemons/macro_d/macro_d.c：Macro-Supervisor 用户态裁决主循环（真实实现，非空函数）
 - security/airy_lsm/airy_lsm.c：DEFINE_LSM(airy) 注册 + 至少 1 个 LSM_HOOK_INIT
 - memory/memoryrovol/mr_l1.c：L1 hot record 分配/释放（真实 alloc_pages + mmap）
-- cognition/coreloopthree/clt_main.c：CoreLoopThree kthread 主循环（真实 kthread_run）
+- cognition/flow/cf_loop.c：三相事件循环（真实事件推进，FAST/SLOW 两条路径）
 - cloudnative/agentctl/agentctl.c：agentctl 命令行入口（真实 main()）
 - system/monitoring/airymaxmon.c：airymaxmon 主循环（真实读取 [SC] 状态）
 - tests-linux/unit/test_ipc_magic.c：IPC magic 0x41524531 校验（真实断言）
@@ -932,13 +932,17 @@ memory/
 
 ### 4.5 子仓 5：cognition（认知子系统）
 
-> **职责**：CoreLoopThree 三阶段 + Thinkdual 双模式 + LLM 调度 + Wasm 沙箱 + GPU/NPU 调度 + kthread 实现。
+> **职责**：三阶段认知循环（`flow/`）+ Thinkdual 双模式判定（`thinkdual/`）。
+> 0.0.5 只有这两个目录；内核侧循环、LLM 调度、计算加速、Wasm 沙箱与
+> kthread 通信属目标结构，尚无代码，判据见
+> `cognition/Documentation/coreloopthree.md` §2。
 > **IRON-9 主层**：[IND]（agent-linux 专属）
 > **许可证**：AGPL-3.0-or-later OR Apache-2.0
 
 ```
 cognition/
 ├── README.md
+├── README_zh.md
 ├── LICENSE
 ├── NOTICE
 ├── MAINTAINERS
@@ -947,66 +951,32 @@ cognition/
 ├── CONTRIBUTING.md
 ├── Documentation/
 │   ├── README.md
-│   ├── coreloopthree.md             # CoreLoopThree 设计
-│   ├── thinkdual.md                 # Thinkdual 设计
-│   └── gpu-npu-sched.md             # GPU/NPU 调度
-├── CMakeLists.txt
+│   ├── coreloopthree.md             # 三阶段模型与内核侧移出判据
+│   ├── cognition-flow.md            # 三相事件循环
+│   └── thinkdual.md                 # Thinkdual 设计
 │
-├── coreloopthree/                    # ★ CoreLoopThree 三阶段
-│   ├── Kbuild
-│   ├── clt_main.c                   # kthread 主循环（PERCEPTION→THINKING→ACTION）
-│   ├── clt_phase.c                  # 阶段管理
-│   ├── clt_context.c                # 上下文管理（6 字段）
-│   ├── clt_cycle.c                  # 周期计数
-│   └── clt.h
-│
-├── thinkdual/                        # Thinkdual 双模式
-│   ├── Kbuild
-│   ├── td_mode.c                    # AIRY_THINK_FAST / AIRY_THINK_SLOW
-│   ├── td_switch.c                  # 模式切换
-│   └── td.h
-│
-├── llm/                              # LLM 推理调度
+├── flow/                             # ★ airy-cogflow
 │   ├── CMakeLists.txt
-│   ├── llm_sched.c                  # 调度（PREFILL/DECODE/SPECULATIVE）
-│   ├── llm_token.c                  # Token 效率
-│   ├── llm_kv.c                     # KV 缓存
-│   └── llm.h
+│   ├── cf_main.c                    # 入口与命令行
+│   ├── cf_loop.c                    # 三相事件循环
+│   ├── cf_plan.c                    # 规划与守卫
+│   ├── cf_event.c                   # 事件序列
+│   ├── cf_api.h
+│   └── tests/                       # ctest 用例
 │
-├── compute-accel/                    # 计算加速
-│   ├── Kbuild
-│   ├── accel_gpu.c                  # GPU（drm_sched）
-│   ├── accel_npu.c                  # NPU
-│   ├── accel_sched.c                # 调度
-│   └── accel.h
-│
-├── wasm-sandbox/                     # Wasm 沙箱
+├── thinkdual/                        # airy-thinkdual
 │   ├── CMakeLists.txt
-│   ├── wasm_runtime.c               # Wasm 运行时
-│   ├── wasm_isolate.c               # 隔离
-│   ├── wasm_api.c                   # API
-│   └── wasm.h
-│
-├── kthread/                          # kthread 通信基础设施
-│   ├── Kbuild
-│   ├── kt_kfifo.c                   # kfifo + wait_event_interruptible
-│   ├── kt_comm.c                    # 通信
-│   └── kt.h
-│
-├── include/                          # cognition 子仓内部头文件
-│   └── cognition/
-│       ├── clt_internal.h
-│       ├── td_internal.h
-│       └── llm_internal.h
-│
-├── tools/
-│   └── cogn-monitor/                # 认知监控
-│       └── cogn_monitor.c
-│
-└── tests/
-    ├── unit/
-    └── integration/
+│   ├── td_main.c                    # 入口
+│   ├── td_score.c                   # 复杂度评分
+│   ├── td_policy.c                  # 阈值、守卫上限与模式判定
+│   ├── td_state.c                   # 历史与状态
+│   ├── td_api.h
+│   └── tests/                       # ctest 用例
 ```
+
+目标结构（`coreloopthree/`、`kthread/`、`llm/`、`compute-accel/`、
+`wasm-sandbox/`、`include/`、`tools/`）在 0.0.5 不建目录：先有实现再
+有目录，不预先占位。
 
 ### 4.6 子仓 6：cloudnative（云原生）
 
@@ -1403,7 +1373,7 @@ tests-linux/
 | `airy_cap_check()` | `security/capability/airy_cap_check.c` | `cupolas/airy_cupolas.c` | [SC] security_types.h（capability 44 ID（41 POSIX + 3 Airymax 扩展）） |
 | `airy_log_emit()` | `kernel/log/airy_log_kern.c` | `commons/log/airy_log.c` | [SC] log_types.h（128B 记录） |
 | `airy_mr_alloc()` | `memory/memoryrovol/mr_l1.c` | `heapstore/airy_mr.c` | [SC] memory_types.h（L1-L4） |
-| `airy_cog_phase_set()` | `cognition/coreloopthree/clt_phase.c` | `atoms/cognition/clt.c` | [SC] cognition_types.h（airy_q16_t） |
+| `airy_cog_phase_set()` | `kernel/kernel/syscalls/airy_clt.c` | `atoms/cognition/clt.c` | [SC] cognition_types.h（airy_q16_t） |
 
 **12 daemon 中的 [SS]（3 个，决策 D1）**：
 - `gateway_d`（agentrt gateway 同源 OS 升级）
@@ -1414,11 +1384,10 @@ tests-linux/
 
 **agent-linux [IND]（与 agentrt 完全不共享）**：
 - `kernel/`（除 include/uapi/linux/airymax/ 外）：内核驱动、Kbuild、内核 API、systemd、纯 C LSM（airy_lsm）、eBPF 可观测性探针（非核心，H5）、IORING_OP_URING_CMD、alloc_pages+mmap
-- `security/airy_lsm/`：DEFINE_LSM(airy) 纯 C LSM
+- `security/airy_lsm/`：DEFINE_LSM 纯 C LSM（研究实例，不入镜像，也不可与生产 LSM 同载；见任务方案 §17.24.55）
 - `security/airy/`：v1.0.1 `agent_caps[1024]` 静态数组（`__airymax_cap_table`，定义宿主 kernel/ipc/airy_ipc_capability.c，sec_d 唯一写者）+ Badge 64-bit Native Word（替代 v1.0 radix_tree 派生模型）
-- `memory/memoryrovol/`：L1-L4 内核模块
-- `cognition/coreloopthree/`：kthread 实现
-- `cognition/kthread/`：kfifo + wait_event_interruptible
+- `memory/memoryrovol/`：L1-L4 实验模块（不入镜像；内核侧只有 549 入口契约）
+- `cognition/flow/`：用户态三相循环，0.0.5 的认知实现位置
 - `cloudnative/`：K8s/containerd/CNI
 - `system/`：RPM/dnf/DevStation
 
@@ -1571,7 +1540,7 @@ graph TD
     S -->|IPC| K
     SE -->|系统调用| K
     M -->|系统调用| K
-    C -->|kthread| K
+    C -->|551 相位记录| K
     CN -->|IPC| S
     SY -->|读取状态| K
 
@@ -1593,11 +1562,11 @@ graph TD
 | services | [SC] 12 头文件 | -I 引用 | 决策 G1 |
 | services | kernel | IPC + 系统调用 | daemon 通过 io_uring 与内核通信 |
 | security | [SC] 12 头文件 | -I 引用 | 决策 G1 |
-| security | kernel | 系统调用 + LSM 注册 | airy_lsm 注册到内核 LSM 框架 |
+| security | kernel | 系统调用 | 生产 LSM 在 kernel 树内；`security/airy_lsm` 为研究实例，不入镜像 |
 | memory | [SC] 12 头文件 | -I 引用 | 决策 G1 |
-| memory | kernel | 内核模块 + 系统调用 | MemoryRovol 作为内核模块加载 |
+| memory | kernel | 系统调用 | 内核侧是 549 入口契约；`memory/memoryrovol` 实验模块不入镜像 |
 | cognition | [SC] 12 头文件 | -I 引用 | 决策 G1 |
-| cognition | kernel | kthread + 系统调用 | CoreLoopThree kthread 运行于内核 |
+| cognition | kernel | 系统调用 | airy-cogflow 经 551 记录相位，内核只记录不驱动循环 |
 | cloudnative | [SC] 12 头文件 | -I 引用 | 决策 G1 |
 | cloudnative | services | IPC | agentctl 通过 IPC 与 daemon 通信 |
 | system | [SC] 12 头文件 | -I 引用 | 决策 G1 |
