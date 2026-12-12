@@ -388,13 +388,18 @@ sec_d 因安全职责特殊，需额外配置：
 [Service]
 # sec_d 不受 ProtectSystem 限制，需访问全系统
 ProtectSystem=no
-# sec_d 需要加载 LSM 模块
-ExecStartPre=/sbin/modprobe airy_lsm
 # sec_d 优先级最高
 Nice=-10
 IOSchedulingClass=realtime
 IOSchedulingPriority=1
 ```
+
+> **sec_d 不装载 LSM**：生产 LSM 编入内核（`CONFIG_SECURITY_AIRY=y`，并列入
+> `CONFIG_LSM`），镜像内没有 `airy_lsm.ko`；`security/airy_lsm/` 构建出的是
+> `airy_ind.ko`（[IND] 研究实例，未打包，且与生产 LSM 同载会破坏
+> `task->security` blob）。因此单元里不得出现 `modprobe airy_lsm`，否则开机时
+> 该步必然失败并拖慢 `agentrt-sec.service` 的启动事务。sec_d 只读
+> `/etc/agentrt/sec.conf` 策略并把决策下发，加载由内核在启动早期完成。
 
 #### 6.4.2 agentrt-audit.service
 
