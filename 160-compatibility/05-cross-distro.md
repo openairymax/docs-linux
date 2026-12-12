@@ -47,8 +47,9 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 agent-linux 作为智能体操作系统发行版，其 Agent 应用与生态工具需要在不同 Linux 发行版之间实现平滑移植。跨发行版兼容性机制的设计达成以下工程目标：
 
 1. **Agent 应用一次编写，多发行版运行**：Agent 应用编译一次，可在 Ubuntu/Debian/Fedora/RHEL/主流 Linux 发行版 等主流发行版上运行
-2. **内核模块按需加载**：agent-linux 专属内核模块在支持的发行版上按需加载，不支持的发行版降级至用户态
-3. **包管理适配**：提供 RPM 与 DEB 双格式包，适配不同发行版的包管理器
+2. **内核侧只在原生基线提供**：LSM、syscall 与 corekern 编入 6.6 内核，
+   其余发行版降级至用户态，不提供可加载模块
+3. **包管理适配**：当前交付 RPM 与 ISO（`distro/`），DEB 为尚未实现的兼容目标
 4. **容器镜像统一**：Agent 容器镜像基于 OCI 标准，跨发行版可运行
 5. **主流 Linux 发行版标准兼容**：agent-linux 的工程思想与实现方式与 主流 Linux 发行版标准保持一致性
 
@@ -57,7 +58,7 @@ agent-linux 作为智能体操作系统发行版，其 Agent 应用与生态工�
 Linux 发行版生态碎片化严重，不同发行版在以下维度存在差异：
 
 - **glibc 版本**：Ubuntu 22.04 使用 glibc 2.35，Debian 12 使用 2.36，RHEL 9 使用 2.34
-- **内核版本**：各发行版内核版本不一（Ubuntu 22.04 5.15/6.8、Fedora 40 6.8、RHEL 9 5.14 等），agent-linux 以 **6.6 为唯一原生基线**，其余版本仅作 DKMS 兼容目标
+- **内核版本**：各发行版内核版本不一（Ubuntu 22.04 5.15/6.8、Fedora 40 6.8、RHEL 9 5.14 等），agent-linux 以 **6.6 为唯一原生基线**，其余版本不支持（不发布 DKMS 包）
 - **包管理器**：Ubuntu/Debian 使用 apt/dpkg，Fedora/RHEL/主流 Linux 发行版 使用 dnf/rpm
 - **init 系统**：多数使用 systemd，但配置路径与版本不同
 - **文件系统层次**：多数遵循 FHS，但部分路径存在差异
@@ -83,8 +84,8 @@ agent-linux 基于 Linux 6.6 内核，需要确保其 Agent 应用与工具链�
 |------|------|------|-----------|
 | L1 | 二进制兼容 | 用户态二进制（glibc 链接） | 向后兼容（低版本 glibc 编译可在高版本运行） |
 | L2 | 内核 ABI | 系统调用接口 | 永不破坏（OS-IRON-001） |
-| L3 | 内核模块 | agent-linux 专属模块 | 按发行版内核版本适配 |
-| L4 | 包格式 | RPM/DEB 包 | 双格式发布 |
+| L3 | 内核模块 | agent-linux 专属模块 | 仅 6.6 原生内核（镜像内无 DKMS 包） |
+| L4 | 包格式 | RPM/DEB 包 | 当前 RPM 与 ISO，DEB 未实现 |
 | L5 | 容器镜像 | OCI 镜像 | 跨发行版可运行 |
 | L6 | 配置路径 | FHS 路径 | 兼容主流发行版路径 |
 
@@ -94,8 +95,8 @@ agent-linux 基于 Linux 6.6 内核，需要确保其 Agent 应用与工具链�
 |--------|-----------|---------|
 | P0 | Agent 应用二进制兼容 | 静态链接关键库 + glibc 版本下限 |
 | P0 | 内核 ABI 兼容 | UABI 永不破坏 + KABI 白名单 |
-| P1 | 内核模块兼容 | 按内核版本编译 + DKMS |
-| P1 | 包格式兼容 | RPM + DEB 双格式 |
+| P1 | 内核模块兼容 | 仅 6.6 原生内核，不发布 DKMS 包 |
+| P1 | 包格式兼容 | 当前 RPM 与 ISO；DEB 未实现 |
 | P2 | 容器镜像兼容 | OCI 标准 + 多架构 |
 | P2 | 配置路径兼容 | FHS + 发行版特定路径适配 |
 
@@ -108,20 +109,20 @@ agent-linux 基于 Linux 6.6 内核，需要确保其 Agent 应用与工具链�
 | 发行版 | 版本 | 内核版本 | glibc 版本 | 包管理 | 兼容等级 | 说明 |
 |--------|------|---------|-----------|--------|---------|------|
 | **agent-linux** | 1.0.1 | 6.6 | 2.38 | dnf/rpm | 原生 | 完整支持（唯一原生基线） |
-| Ubuntu | 24.04 LTS | 6.8 | 2.39 | apt/dpkg | L1+L4+L5 | Agent 应用二进制兼容 |
-| Ubuntu | 22.04 LTS | 5.15/6.8 | 2.35 | apt/dpkg | L1+L4+L5 | Agent 应用二进制兼容 |
-| Debian | 12 | 6.1 | 2.36 | apt/dpkg | L1+L4+L5 | Agent 应用二进制兼容 |
-| Fedora | 40 | 6.8 | 2.39 | dnf/rpm | L1+L3+L4+L5 | 内核模块 DKMS 可加载 |
-| Fedora | 41 | 6.10 | 2.40 | dnf/rpm | L1+L3+L4+L5 | 内核模块 DKMS 可加载 |
-| RHEL | 9 | 5.14 | 2.34 | dnf/rpm | L1+L4+L5 | Agent 应用二进制兼容 |
+| Ubuntu | 24.04 LTS | 6.8 | 2.39 | apt/dpkg | L1+L5 | Agent 应用二进制兼容 |
+| Ubuntu | 22.04 LTS | 5.15/6.8 | 2.35 | apt/dpkg | L1+L5 | Agent 应用二进制兼容 |
+| Debian | 12 | 6.1 | 2.36 | apt/dpkg | L1+L5 | Agent 应用二进制兼容 |
+| Fedora | 40 | 6.8 | 2.39 | dnf/rpm | L1+L5 | Agent 应用二进制兼容（不含内核侧） |
+| Fedora | 41 | 6.10 | 2.40 | dnf/rpm | L1+L5 | Agent 应用二进制兼容（不含内核侧） |
+| RHEL | 9 | 5.14 | 2.34 | dnf/rpm | L1+L5 | Agent 应用二进制兼容 |
 | 主流 Linux 发行版 | 24.03 LTS | 6.6 | 2.38 | dnf/rpm | L1+L3+L4+L5 | 完整兼容（同源 6.6 基线） |
 | 主流 Linux 发行版 | 26.03 | 6.6+ | 2.39+ | dnf/rpm | L1+L3+L4+L5 | 完整兼容 |
 
 ### 3.2 兼容等级说明
 
-- **原生**：agent-linux 自身，完整支持所有特性
-- **L1+L3+L4+L5**：Agent 应用二进制兼容 + 内核模块可加载 + 包格式兼容 + 容器镜像兼容
-- **L1+L4+L5**：Agent 应用二进制兼容 + 包格式兼容 + 容器镜像兼容（内核模块不可加载）
+- **原生**：agent-linux 自身，完整支持所有特性；L3 只对这一个 6.6 基线成立
+- **L1+L3+L4+L5**：仅同源 6.6 基线的发行版（主流 Linux 发行版 24.03/26.03）
+- **L1+L5**：Agent 应用二进制兼容 + 容器镜像兼容（内核侧与发行包不适用）
 
 ### 3.3 不支持的发行版
 
@@ -179,30 +180,25 @@ gcc -o agent_app agent_app.c \
 
 ### 5.1 内核版本适配
 
-agent-linux 以 **Linux 6.6 为唯一原生基线**（IRON-9 v3 工程基线），其余内核版本仅作 DKMS 兼容目标（非原生支持）。内核模块针对不同发行版内核版本进行适配：
+agent-linux 以 **Linux 6.6 为唯一原生基线**（IRON-9 v3 工程基线）。Airy 的
+LSM、syscall 与 corekern 以 `obj-y` 编入该内核，由本仓
+`distro/specs/kernel/airymaxos-kernel.spec` 构建；**不发布 DKMS 包**，其余
+内核版本只能自行移植，不在支持范围内。
 
 | 内核版本 | 发行版 | sched_tac 支持 | 模块适配策略 |
 |---------|--------|---------------|-------------|
 | 6.6 | agent-linux / 主流 Linux 发行版 24.03 | 原生（唯一原生基线） | 完整功能（唯一原生基线） |
-| 6.8 | Ubuntu 24.04 / Fedora 40 | DKMS 适配（非原生支持，不保证全部功能可用） | DKMS 动态编译（功能可能受限） |
-| 6.1 | Debian 12 | DKMS 适配（非原生支持，不保证全部功能可用） | DKMS 动态编译，SCHED_DEADLINE 可用 |
-| 5.15 | Ubuntu 22.04 (HWE) | DKMS 适配（非原生支持，不保证全部功能可用） | DKMS 动态编译，SCHED_DEADLINE 可用 |
-| 5.14 | RHEL 9 | DKMS 适配（非原生支持，不保证全部功能可用） | DKMS 动态编译，SCHED_DEADLINE 可用 |
+| 6.8 | Ubuntu 24.04 / Fedora 40 | 不支持 | 不提供模块，需自行移植 |
+| 6.1 | Debian 12 | 不支持 | 不提供模块，需自行移植 |
+| 5.15 | Ubuntu 22.04 (HWE) | 不支持 | 不提供模块，需自行移植 |
+| 5.14 | RHEL 9 | 不支持 | 不提供模块，需自行移植 |
 
-### 5.2 DKMS 动态编译
+### 5.2 非原生内核：不提供可加载模块
 
-对于非 6.6 内核的发行版，通过 DKMS（Dynamic Kernel Module Support）动态编译内核模块：
-
-```bash
-# 安装 DKMS 包
-dnf install airymaxos-dkms
-
-# 或
-apt install airymaxos-dkms
-
-# DKMS 自动编译
-dkms autoinstall
-```
+`distro/specs` 只产出 6.6 内核（`airymaxos-kernel`／`-core`／`-modules`），
+镜像内没有以 DKMS 编译的 Airy 模块。要在 6.8／6.1／5.15／5.14 上运行，需把
+`kernel/` 子系统移植到该内核并自行承担验证；本仓不提供移植配方，也不承诺
+移植后功能齐备。
 
 ### 5.3 内核特性检测
 
@@ -284,38 +280,33 @@ agentctl app check-portability my-agent
 
 ## 7. 包管理兼容性
 
-### 7.1 双格式包发布
+### 7.1 当前交付的包格式
 
-agent-linux 同时发布 RPM 与 DEB 格式包：
+`distro/specs/` 只产出 RPM（`build-rpms.sh`），镜像由 `build-iso.sh` 组装；
+没有 DEB 构建路径：
 
 ```bash
-# RPM 格式（Fedora/RHEL/主流 Linux 发行版/agent-linux）
-airymaxos-kernel-1.0.1-1.x86_64.rpm
-airymaxos-services-1.0.1-1.x86_64.rpm
-airymaxos-sdk-python-1.0.1-1.x86_64.rpm
-
-# DEB 格式（Ubuntu/Debian）
-airymaxos-kernel_1.0.1-1_amd64.deb
-airymaxos-services_1.0.1-1_amd64.deb
-airymaxos-sdk-python_1.0.1-1_amd64.deb
+# RPM（所有受支持的安装形态）
+airymaxos-kernel-*.rpm
+airymaxos-kernel-core-*.rpm
+airymaxos-kernel-modules-*.rpm
+airymaxos-system-*.rpm
+airymaxos-firmware-*.rpm
+airymaxos-release-*.rpm
 ```
+
+DEB 格式尚未实现；Debian 系上运行需自行构建内核（见 §5.2、§20.1）。
 
 ### 7.2 包依赖声明
 
 ```spec
-# RPM spec 依赖声明
-Requires: glibc >= 2.34
-Requires: systemd >= 239
-Recommends: io_uring-tools
-Suggests: bpftrace
+# airymaxos-system.spec 的运行时依赖（摘录）
+Requires: bash, binutils, dnf, ncurses-libs, procps-ng
+Requires: python3, rpm, rpm-build, systemd, xz
 ```
 
-```control
-# DEB control 依赖声明
-Depends: libc6 (>= 2.34), systemd (>= 239)
-Recommends: liburing-dev
-Suggests: bpftrace
-```
+内核包按子包拆分：`airymaxos-kernel` 依赖同版本的 `-core` 与 `-modules`，
+`-modules` 再按 `kernel_abi` 依赖 `airymaxos-firmware-<abi>`。
 
 ---
 
@@ -332,9 +323,12 @@ agent-linux 遵循 FHS（Filesystem Hierarchy Standard）3.0：
 | /var/log/agentrt/ | 日志文件 | ✓ |
 | /usr/lib/agentrt/ | 库文件 | ✓ |
 | /usr/include/agentrt/ | 头文件 | ✓ |
-| /usr/bin/agentctl | 命令行工具 | ✓ |
-| /usr/sbin/agentrt-daemon | 系统守护进程 | ✓ |
+| /usr/bin/airy-* | 命令行工具（如 `airy-incident`） | ✓ |
+| /usr/sbin/macro_d 等 | 系统守护进程 | ✓ |
 | /opt/agentrt/ | 可选组件 | ✓（FHS 可选） |
+
+> `agentctl` 尚未进镜像（登记为 CA-011）：本分册里以 `agentctl` 开头的
+> 命令是对未来命令行接口的描述，当前版本不提供该可执行文件。
 
 ### 8.2 发行版特定路径适配
 
@@ -442,40 +436,18 @@ agent-linux 的工程思想与实现方式与 主流 Linux 发行版 保持一�
 | 测试维度 | 测试内容 | 发行版 |
 |---------|---------|--------|
 | 二进制兼容 | Agent 应用运行 | Ubuntu/Debian/Fedora/RHEL/主流 Linux 发行版 |
-| 内核模块 | 模块加载与卸载 | Fedora/主流 Linux 发行版 |
-| 包安装 | RPM/DEB 安装与卸载 | 全部 |
+| 内核模块 | 模块加载与卸载 | 仅原生 6.6 基线 |
+| 包安装 | RPM 安装与卸载 | 仅 RPM 系 |
 | 容器镜像 | 镜像构建与运行 | 全部 |
 | systemd 服务 | 服务启动与停止 | 全部 |
 | FHS 路径 | 路径访问 | 全部 |
 
 ### 12.2 CI/CD 兼容性测试
 
-```yaml
-# .github/workflows/compat-matrix.yml
-matrix:
-  distro:
-    - ubuntu:24.04
-    - ubuntu:22.04
-    - debian:12
-    - fedora:40
-    - fedora:41
-    - rhel:9
-    - rockylinux:9
-  arch:
-    - amd64
-    - arm64
-
-steps:
-  - name: Install agent-linux packages
-    run: |
-      if command -v dnf; then
-        dnf install -y airymaxos-services
-      else
-        apt install -y airymaxos-services
-      fi
-  - name: Run compatibility tests
-    run: agentctl test compat
-```
+跨发行版矩阵**尚未在流水线中实现**：`.github/workflows/` 下没有
+`compat-matrix.yml`，现有作业只覆盖本仓镜像的三架构构建（x86_64／
+aarch64／riscv64）与 qemu 交叉验证。上表的发行版维度是待补的测试面，
+不是已跑的作业；补齐前不得据本表宣称已在某发行版上验证。
 
 ---
 
@@ -522,7 +494,7 @@ graph TD
     B --> C[生成二进制]
     C --> D{目标发行版?}
     D -->|agent-linux| E[原生运行]
-    D -->|Ubuntu/Debian| F[安装 DEB 包]
+    D -->|Ubuntu/Debian| F[自行构建内核后运行]
     D -->|Fedora/RHEL/主流 Linux 发行版| G[安装 RPM 包]
     F --> H[运行时特性检测]
     G --> H
@@ -571,16 +543,15 @@ agentctl compat diagnose
 
 ### 16.1 包签名验证
 
-所有发布的 RPM 与 DEB 包使用 GPG 签名：
+发布线用 GPG 对制品做**分离签名**（每个 RPM 附 `.rpm.asc`），不做
+`rpm --addsign`；公钥随 release 以 `agent-linux-<版本>-gpg-key.asc` 交付，
+没有公共仓库与在线公钥地址：
 
 ```bash
-# 导入 GPG 公钥
-rpm --import https://repo.airymaxos.dev/RPM-GPG-KEY-airymaxos
-# 或
-wget -qO - https://repo.airymaxos.dev/DEB-GPG-KEY-airymaxos | apt-key add -
-
-# 验证包签名
-rpm --checksig airymaxos-kernel-1.0.1-1.x86_64.rpm
+# 用 release 附带的公钥与校验和验证
+gpg --import agent-linux-<版本>-gpg-key.asc
+gpg --verify agent-linux-<版本>.sha256sum.asc agent-linux-<版本>.sha256sum
+sha256sum -c agent-linux-<版本>.sha256sum
 ```
 
 ### 16.2 内核模块签名
@@ -648,36 +619,33 @@ println!("Compatibility level: {:?}", compat.level);
 
 ## 20. 使用示例
 
-### 20.1 在 Ubuntu 上安装 agent-linux 组件
+### 20.1 在 Ubuntu 上使用本仓内核（需自行构建）
 
 ```bash
-# 添加 agent-linux 仓库
-wget -qO - https://repo.airymaxos.dev/DEB-GPG-KEY-airymaxos | sudo apt-key add -
-echo "deb https://repo.airymaxos.dev/ubuntu jammy main" | \
-    sudo tee /etc/apt/sources.list.d/airymaxos.list
+# 本仓只产出 RPM 与 ISO（distro/scripts/build-rpms.sh、build-iso.sh），
+# 没有 .deb，也没有 Debian 系的内核安装路径。要在 Ubuntu 上运行，需用
+# 本仓 6.6 内核源码自行构建内核包并承担验证：
+make -C <内核源码树> -j"$(nproc)" bindeb-pkg
+sudo dpkg -i ../linux-image-*.deb ../linux-headers-*.deb
 
-# 安装
-sudo apt update
-sudo apt install airymaxos-services airymaxos-sdk-python
-
-# 验证
-agentctl version
-agentctl compat diagnose
+# 重启进入 6.6 后验证
+cat /sys/kernel/security/lsm          # 应含 airy
+sudo ls /sys/kernel/security/airy     # policy / lockdown
 ```
 
-### 20.2 在 Fedora 上加载内核模块
+> 本仓不维护发行仓库，也不产出 `airymaxos-sdk-python` 一类发行包；SDK 以
+> `sdk/{python,rust,go,ts}/airyx` 源码形式随仓交付。
+
+### 20.2 在 Fedora 上使用本仓内核
 
 ```bash
-# 安装 DKMS 包
-sudo dnf install airymaxos-dkms kernel-devel
+# 安装本仓构建的 6.6 内核包（airymaxos-kernel.spec 的产物）
+sudo dnf install ./airymaxos-kernel-*.rpm ./airymaxos-kernel-core-*.rpm \
+    ./airymaxos-kernel-modules-*.rpm
 
-# 编译并加载内核模块
-sudo dkms autoinstall
-sudo modprobe airy_sched
-
-# 验证
-lsmod | grep agentrt
-cat /sys/kernel/agentrt/status
+# 验证（重启进入 6.6 后）
+cat /sys/kernel/security/lsm          # 应含 airy
+sudo cat /sys/kernel/security/airy/policy
 ```
 
 ---
@@ -685,6 +653,9 @@ cat /sys/kernel/agentrt/status
 ## 21. 测试策略
 
 ### 21.1 兼容性测试矩阵
+
+> `agentctl` 尚未进镜像（CA-011，见 §8.1）。当前兼容性验证由镜像构建的
+> 三架构作业与 qemu 交叉线承担，下列命令是目标接口。
 
 ```bash
 # 运行完整兼容性测试矩阵
