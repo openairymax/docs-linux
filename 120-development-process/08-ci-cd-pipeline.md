@@ -162,6 +162,18 @@ nightly 的载荷是形式化验证、72h soak、chaos 注入，单轮以小时�
 | `nightly-test-suite` | 360 分钟 | — | formal-verify / soak-runner / chaos-runner |
 | `nightly-revert-or-budget` | 30 分钟 | `nightly-test-suite` | `always: true`，回归时自动回退，否则做预算检查 |
 
+72h soak 的时长契约与托管 runner 的单 job 硬上限（6 小时）不可同时成立，
+两者不是可以调和的预算，而是「负载落在哪台机器上」的前提：soak 必须跑在
+self-hosted runner 上。清单因此把 `soak-runner` 登记为
+`requires_self_hosted: true`；脚本落地前它被存在性守卫跳过，落地时若仍挂在
+托管 job，`OS-BUILD-NIGHTLY` 会拒绝该配置——不允许出现「步名写 72 小时、
+实际被 6 小时砍断」的假绿。
+
+权限按 job 收敛：回滚 PR 与 Actions 时长读取只发生在第二个 job，该 job 声明
+`contents: write`、`pull-requests: write`、`actions: read`；首个 job 跑内核
+载荷，仍然没有任何写权限。workflow 级权限保持 `contents: read`，任何 job
+私自扩大作用域都会被判为漂移。
+
 CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-minutes 60` 在第二个 job 中强制；内核冷缓存回退场景的上限放宽到 90 分钟。
 
 ### 6.4 helper 契约
