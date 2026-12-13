@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）CI 强制点与合并门禁
 > **文档定位**：120-development-process 模块第 8 卷。把 [01 卷补丁生命周期](01-patch-lifecycle.md) 中的「必须通过 CI」翻译成可执行的阻断规则——哪个阶段、必须过哪些门禁、失败如何处置。\
-> **文档版本**：v1.1.2\
-> **最后更新**：2026-12-10\
+> **文档版本**：v1.1.3\
+> **最后更新**：2026-12-13\
 > **上级文档**：[120-development-process README](README.md)\
 > **同源映射**：Linux 6.6 内核 CI（kernelci.org + Intel 0-Day）\
 > **核心约束**：workflow 是薄壳；判定落在 `ci/gates/`；22 个 workflow 协同（清单见 `.github/workflows/README.md`），不存在独立的 `[SC]` 契约工作流
@@ -20,6 +20,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 |------|-----------|-------------|
 | workflow 文件清单、job 结构、触发路径 | [`.github/workflows/README.md`](../../../agent-linux/.github/workflows/README.md) | 否 |
 | 门禁注册表（id / severity / authority / executor） | [`tools/os-chk/gates.yaml`](../../../agent-linux/tools/os-chk/gates.yaml) | 否 |
+| 手工门禁归属登记（manual / 现场依赖） | [`ci/baseline/gate-owners.tsv`](../../../agent-linux/ci/baseline/gate-owners.tsv) | 否 |
 | 编译矩阵、静态分析、测试矩阵、SBOM、签名、缓存 | [70-build-system/03-ci-cd-pipeline.md](../70-build-system/03-ci-cd-pipeline.md) | 否 |
 | 生命周期阶段 ↔ 门禁的阻断关系、分支保护、失败处置、预算棘轮 | **本文** | — |
 
