@@ -193,6 +193,8 @@ CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-m
 
 流水线声明的产物与 [`tools/release-engineering/manifest.yaml`](../../../agent-linux/tools/release-engineering/manifest.yaml) 必须双向对齐：清单里的每条 active 物料都要在流水线里有真实的 evidence 声明，流水线声明的每个产物 glob 都要在清单里登记。单向对齐会分别产生「文档写了、流水线没产」与「流水线产了、清单没登记」两类漂移，都由 `OS-BUILD-RELEASE` 阻断。
 
+并非所有产物都是发行资产：十门禁的逐条日志与汇总表要归档供排障，但不能进发布页。这类产物登记在清单的 `diagnostics` 段，`OS-BUILD-RELEASE` 对它们另做三侧断言——必须被 `upload-artifact` 上传、不得出现在 `action-gh-release` 的 `files`、不得与任何物料 evidence 重叠。
+
 ---
 
 ## 8. 镜像流水线与实机验收
