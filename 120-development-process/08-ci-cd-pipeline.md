@@ -189,7 +189,7 @@ CI 总时长预算 60 分钟（OS-STD-TEST-011），由 `ci-budget-check --max-m
 
 ## 7. release.yml 与发布物料一致性
 
-`release.yml` 只有两个 job：`build-and-sign`（SPDX SBOM、内核 RPM、GPG + cosign 签名、SDK tarball）与 `publish-release`（校验签名产物、推送 OCI 镜像到 ghcr、清理旧资产、创建 GitHub Release）。
+`release.yml` 有三个 job：`ten-gates`（在 tag 那棵树上复跑九门全集并归档逐门日志，红则不启动构建）、`build-and-sign`（SPDX SBOM、内核 RPM、GPG + cosign 签名、SDK tarball）与 `publish-release`（校验签名产物、推送 OCI 镜像到 ghcr、清理旧资产、创建 GitHub Release）。发版链不新增检查，只跑既有门禁的全集；九门单列一条前置作业是因为它与内核四腿同处一个 360 分钟预算，混在一起会把失败归因和重试余量一起吃掉。
 
 流水线声明的产物与 [`tools/release-engineering/manifest.yaml`](../../../agent-linux/tools/release-engineering/manifest.yaml) 必须双向对齐：清单里的每条 active 物料都要在流水线里有真实的 evidence 声明，流水线声明的每个产物 glob 都要在清单里登记。单向对齐会分别产生「文档写了、流水线没产」与「流水线产了、清单没登记」两类漂移，都由 `OS-BUILD-RELEASE` 阻断。
 

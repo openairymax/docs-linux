@@ -112,7 +112,7 @@ CI 覆盖范围遵循 OS-IRON-013（8 架构子仓 + distro 发行版子仓共 9
 | `image-build.yml` | 手动 | 2 | 发行前镜像组装与 QEMU 装机 |
 | `payload-seed.yml` | 定时 | 2 | 载荷预热 |
 | `nightly.yml` | 定时 | 2 | nightly 动态验证 |
-| `release.yml` | tag | 2 | 发行组装与发布 |
+| `release.yml` | tag | 3 | 发版前九门全集、发行组装、发布重放 |
 
 作业上限登记在 `ci/baseline/workflow-budgets.txt`：内联 `run:` 块只许下调（棘轮），作业数在某个模块新增真实构建面时方可上调并同步登记（例如 `c-verify.yml` 纳入 system 与 tests-linux 的 CMake/CTest 后由 2 升至 4，仍是每模块一作业、总数 <5）；`ci/checks/check_workflows.py` 在每次 PR 双向核对文件集合、内联块、作业数与文档清单登记的作业归属。
 
