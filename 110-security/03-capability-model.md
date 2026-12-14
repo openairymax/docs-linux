@@ -335,7 +335,7 @@ if (unlikely(required == 0xFFFF || (perms & required) != required))
 
 ### 2.6 Badge 编译与校验完整实现（v1.0.1 新增）
 
-本节是 Badge 校验与权限检查的实现说明 + opcode→required_perms 权限契约：`airy_cap_badge_ok()` 内联（`security/airy/airy_cap.h`，fastpath C-S9 使用）、`airy_cap_has_perm()`（`kernel/superv/airy_cap_check_superv.c`）、`airy_op_required_perms()` 内联（`kernel/corekern/ipc/airy_ipc_op.h`）。**v3.7 核实**：早期设计稿声称的 `kernel/security/airy/capability.c` 物理文件与 `airy_cap_badge_compile()` 函数**不存在**；`airy_op_required_perms()` 已随 fastpath 校验链落地（见 §2.6.1 实现状态）。
+本节是 Badge 校验与权限检查的实现说明 + opcode→required_perms 权限契约：`airy_cap_badge_ok()` 内联（`security/airy/airy_cap.h`，fastpath C-S9 使用）、slowpath 由 `airy_cap_check()`（`security/airy/airy_cap_check.c`）承担、`airy_op_required_perms()` 内联（`kernel/corekern/ipc/airy_ipc_op.h`）。**v3.7 核实**：早期设计稿声称的 `kernel/security/airy/capability.c` 物理文件与 `airy_cap_badge_compile()` 函数**不存在**；`airy_op_required_perms()` 已随 fastpath 校验链落地（见 §2.6.1 实现状态）。
 
 #### 2.6.1 opcode → required_perms 映射表（SSoT）
 
@@ -410,7 +410,7 @@ if (unlikely((perms & required) != required))
         return -AIRY_ECAP_PERM;  /* -81 */
 ```
 
-> **同名辨析**：`kernel/superv/airy_cap_check_superv.c` 导出的 `int airy_cap_has_perm(__u64 badge, __u16 required_perm)` 只做单 bit 测试（`(perms & required_perm) != 0`），不校验 Epoch/RandomTag，供微监督者 slowpath 使用；C-S9.3 的包含检查以上述内联逻辑为准，二者不可互换。
+> **同名辨析（0.0.5 修正）**：早期设计稿在 `kernel/superv/airy_cap_check_superv.c` 里另设过 `int airy_cap_has_perm(__u64 badge, __u16 required_perm)`，只做单 bit 测试（`(perms & required_perm) != 0`）、不校验 Epoch/RandomTag。该文件在 0.0.5 已移除：它是 `airy_cap_check()` 的二次包装，树内零调用，留着等于给同一能力开第二条入口。权限判定一律以 2.6.1 的 `airy_op_required_perms()` + `airy_cap_badge_ok()` 与 `security/airy/airy_cap_check.c` 的 slowpath 为准。
 
 #### 2.6.3 Badge 编译与注册（实际实现映射，v3.7 修正）
 

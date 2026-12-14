@@ -48,12 +48,14 @@ Micro-Supervisor 是内核态的纯 C LSM 模块，不做任何"人性化"决策
 
 | 组件 | 路径 | 说明 |
 |------|------|------|
-| 初始化入口 | `kernel/kernel/superv/airy_superv_init.c` | `late_initcall` + Micro-Supervisor 启动 |
-| Capability 检测 | `kernel/kernel/superv/airy_cap_check_superv.c` | 纯 C LSM 钩子 |
-| IPC 队列冻结 | `kernel/kernel/superv/airy_ipc_freeze_superv.c` | `ring->frozen` 设置 |
+| 初始化入口 | `kernel/superv/airy_superv_init.c` | `late_initcall` + Micro-Supervisor 启动 |
+| 协议与执行 | `kernel/superv/airy_superv_proto.c`、`airy_superv_exec.c` | `[IND]` 协议状态、命令校验与执行入口 |
+| Capability 检测 | `security/airy/airy_cap_check.c` | 纯 C LSM 钩子（监督面直接调用，不设二次包装） |
+| IPC 队列冻结 | `security/airy/airy_ipc_freeze.c` | `ring->frozen` 设置 |
 | die_notifier | `security/airy/airy_die_notify.c` | die_notifier 规范注册（LSM 侧，非 superv 模块） |
-| eventfd 通知 | `kernel/kernel/superv/airy_eventfd_superv.c` | 向 Macro-Supervisor 通知 |
-| [IND] 头文件 | `kernel/include/uapi/linux/airymax/superv.h` | 独立实现（不在 [SC] 10 头文件清单中，仅内核 Micro-Supervisor 使用） |
+| eventfd 通知 | `security/airy/airy_eventfd.c` | 向 Macro-Supervisor 通知 |
+| 裁决与守卫 | `kernel/superv/airy_superv_adjud.c`、`airy_superv_wdog.c` | 句柄吊销/复活、`macro_d` 存活守卫 |
+| [IND] 头文件 | `include/uapi/linux/airymax/superv.h` | 独立实现（不在 [SC] 10 头文件清单中，仅内核 Micro-Supervisor 使用） |
 
 ### 1.3 与其他模块的协作
 
@@ -193,7 +195,7 @@ static int __init airy_superv_init(void)
 > **关键约束**：LSM 钩子 `airy_uring_cmd_check` **不得再次调用 `airy_cap_badge_ok()`**——fastpath C-S9 已在 io_uring 数据面完成 Badge 校验，LSM 钩子仅读取 fastpath 返回的错误码（通过 `cmd->fastpath_ret` 字段传递）并执行冷酷执法。重复校验会导致：① fastpath ~10ns + slowpath ~100ns 双重开销；② Epoch 双读破坏单快照语义；③ 违反 Capability Folding H4 单写者 + 单校验点不变量。
 
 ```c
-/* kernel/kernel/superv/airy_cap_check.c —— v1.0.1: slowpath LSM 钩子（fastpath C-S9 异常接管）
+/* security/airy/airy_cap_check.c —— v1.0.1: slowpath LSM 钩子（fastpath C-S9 异常接管）
  * OLK 6.6 对齐: security_uring_cmd 钩子单参数（issue_flags 从 ioucmd->flags 获取）
  *
  * v1.0.1 fastpath/slowpath 严格分工（禁止重复校验）:
@@ -290,7 +292,7 @@ static struct security_hook_list airy_hooks[] __lsm_ro_after_init = {
 当 Micro-Supervisor 检测到非法 Capability 时，立即冻结相关 IPC Ring。冻结通过设置 `ring->frozen = true` 实现，fastpath 通过 `unlikely(ring->frozen)` 零开销检查跳过：
 
 ```c
-/* kernel/kernel/superv/airy_ipc_freeze.c —— IPC 队列冻结 */
+/* security/airy/airy_ipc_freeze.c —— IPC 队列冻结 */
 static int airy_ipc_freeze_ring(struct airy_ipc_ring *ring, __u32 fault_code)
 {
     /* 1. 原子设置 frozen 标志 */
@@ -418,14 +420,14 @@ void airy_ipc_freeze_ring(struct airy_ipc_ring_freeze_state *ring, __u32 reason)
 | 8 | `adjud` | `__u32` | `enum airy_adjud` 值；UNFREEZE 与 HEARTBEAT 必须为 0 |
 | 12 | `reason` | `__u32` | 触发命令的 `AIRY_FAULT_*` 码，可为 0 |
 
-**校验顺序**（`airy_sv_exec()`，`kernel/kernel/superv/airy_superv_exec.c`）：
+**校验顺序**（`airy_sv_exec()`，`kernel/superv/airy_superv_exec.c`）：
 
 1. 形状：`airy_sv_cmd_chk()` 先校验 NULL、`agent_id` 上界与 opcode 专属约束，均为纯函数，不触碰任何 Ring 或任务；
 2. 就绪：Supervisor 上下文未处于 `AIRY_SV_RUNNING` 时返回 `-EAGAIN`，避免早期启动阶段执行命令；
 3. 授权：`airy_cap_badge_ok(cap, airy_agent_id(current), AIRY_CAP_PERM_SUPERVISE)` 校验调用者自身 Badge，`agent_id` 一律取自 `current`，绝不采信命令字段；
 4. 分发：按 opcode 交给 `airy_sv_adjud()` / `airy_sv_thaw()` / `airy_wdog_beat()`。
 
-**裁决 → 动作**（`airy_sv_adjud()`，`kernel/kernel/superv/airy_superv_adjud.c`）：
+**裁决 → 动作**（`airy_sv_adjud()`，`kernel/superv/airy_superv_adjud.c`）：
 
 | 裁决 | 值 | 内核动作 | Agent 态迁移 |
 |------|----|---------|-------------|
@@ -437,7 +439,7 @@ void airy_ipc_freeze_ring(struct airy_ipc_ring_freeze_state *ring, __u32 reason)
 
 裁决以 Agent 为单位遍历其全部任务，单个多线程 Agent 不会出现部分线程仍在运行的中间态。TERMINATE 的收容顺序固定为“撤销授权 → 冻结 Ring → 杀进程”，任务绝不会带着已撤销的 Badge 继续执行。目标 Agent 没有任何任务时返回 `-AIRY_EIPC_CONTEXT`。
 
-**冻结 / 解冻不变量**（`airy_sv_thaw()`，`kernel/kernel/superv/airy_superv_ring.c`）：
+**冻结 / 解冻不变量**（`airy_sv_thaw()`，`kernel/superv/airy_superv_ring.c`）：
 
 - 先 probe 一次目标 Ring 计数：一个 Ring 都没有时返回 `-AIRY_EIPC_CONTEXT`，且**不**递增 epoch；
 - 存在冻结 Ring 时，先 `airy_cap_epoch_bump_all()` 再解冻，防止已恢复的 Ring 接受本应失效的 Badge；
@@ -468,7 +470,7 @@ void airy_ipc_freeze_ring(struct airy_ipc_ring_freeze_state *ring, __u32 reason)
 Micro-Supervisor 注册 Linux 内核的 `die_notifier` 链，在内核崩溃（如 oops、BUG_ON）时收到通知：
 
 ```c
-/* kernel/kernel/superv/airy_die_notify.c —— die_notifier 注册 */
+/* security/airy/airy_die_notify.c —— die_notifier 注册 */
 static int airy_die_notifier(struct notifier_block *nb,
                               unsigned long val, void *data)
 {
@@ -634,7 +636,7 @@ Micro-Supervisor 的"内核冷酷执法"流程严格四步，不做任何人性�
 ### 6.2 执法实现
 
 ```c
-/* kernel/kernel/superv/airy_cap_check.c —— 冷酷执法（v1.0.1） */
+/* security/airy/airy_cap_check.c —— 冷酷执法（v1.0.1） */
 static int airy_fault_enforce(__u32 fault_code, struct airy_ipc_cmd *cmd)
 {
     struct airy_ipc_ring *ring;

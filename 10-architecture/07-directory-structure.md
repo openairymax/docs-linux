@@ -523,41 +523,49 @@ kernel/
 │
 ├── corekern/                         # ★ Airymax 内核增强（Model A 直接写入）
 │   ├── api/                          # 内核 API 增强
-│   │   ├── airy_kern_api.c          # Airymax 内核 API 入口
+│   │   ├── airy_kern_api.c          # 聚合入口：按序拉起各子系统 late_initcall
 │   │   └── airy_kern_api.h
 │   ├── sched/                       # sched_tac 内核侧
 │   │   ├── stc_policy.c             # stc_realtime/interactive/agent/batch 策略
 │   │   ├── stc_dispatch.c           # SCHED_DEADLINE/SCHED_FIFO/EEVDF 派发
-│   │   ├── stc_mcs_map.c            # seL4 MCS 语义映射
-│   │   └── stc_stats.c              # 调度统计
+│   │   ├── stc_stats.c              # 调度统计
+│   │   └── stc_trace.c              # 调度决策追踪
 │   ├── ipc/                          # io_uring IPC 内核侧
 │   │   ├── airy_ipc_ring.c          # Ring Buffer 管理
 │   │   ├── airy_ipc_fastpath.c      # fastpath（unlikely(ring->frozen)）
-│   │   └── airy_ipc_zero_copy.c     # registered buffer + mmap
+│   │   ├── airy_ipc_zero_copy.c     # registered buffer + mmap
+│   │   ├── airy_ipc_check.c         # 消息头校验（magic／长度／CRC）
+│   │   ├── airy_ipc_crc32.c         # 消息体校验和
+│   │   ├── airy_ipc_kfifo.c         # 满队列溢出缓冲
+│   │   └── airy_ipc_trace.c         # IPC 路径追踪
 │   ├── taskflow/                     # Agent 8 态生命周期
 │   │   ├── airy_task_lifecycle.c    # INACTIVE→SPAWNING→...→DEAD
 │   │   └── airy_task_desc.c         # 任务描述符（magic 0x41475453）
-│   ├── memory/                       # 内核内存增强
-│   │   ├── airy_mem_alloc.c         # alloc_pages(GFP_KERNEL) + mmap
-│   │   └── airy_mem_tier.c          # L1-L4 分层
-│   ├── time/                         # 时间服务
-│   │   └── airy_time.c
-│   ├── object/                      # 内核对象管理
-│   │   └── airy_object.c
-│   ├── locking/                      # 锁机制
-│   │   └── airy_locking.c
-│   ├── irq/                          # 中断管理
-│   │   └── airy_irq.c
-│   └── bpf/                          # eBPF 可观测性探针（非核心架构，H5 约束）
-│       ├── airy_struct_ops.c        # struct airy_struct_ops_value（可观测性用，非 sched_ext）
-│       └── airy_bpf_probe.c         # 可观测性探针
+│   ├── locking/                      # 锁原语
+│   │   ├── airy_locking.c
+│   │   └── airy_locking.h
+│   ├── charset/                      # UTF-8 校验
+│   │   └── airy_utf8.c
+│   └── airy/                         # 内核侧追踪钩子（CONFIG_AIRY_AGENT_TRACING）
+│       └── airy_trace.c
 │
-├── kernel/kernel/superv/                    # ★ Micro-Supervisor 内核模块（4 个 .c）
-│   ├── airy_superv_init.c           # Micro-Supervisor 初始化入口（late_initcall）
-│   ├── airy_cap_check_superv.c     # v1.1 slowpath LSM 钩子（C-S9 失败接管）
-│   ├── airy_ipc_freeze_superv.c    # ring->frozen = true（smp_store_release）
-│   ├── airy_eventfd_superv.c       # eventfd_signal 非阻塞通知
-│   └── Kbuild                       # superv 模块构建
+├── superv/                           # ★ Micro-Supervisor（10 源文件 + 6 KUnit）
+│   ├── airy_superv_init.c           # 初始化入口（late_initcall）
+│   ├── airy_superv_proto.c          # [IND] 协议状态与命令校验
+│   ├── airy_superv_exec.c           # [IND] 命令执行入口
+│   ├── airy_superv_adjud.c          # 裁决执行（句柄吊销/复活）
+│   ├── airy_superv_fault.c          # 安全故障观测
+│   ├── airy_superv_ring.c           # IPC Ring 冻结/解冻 + eventfd 通知
+│   ├── airy_superv_task.c           # 受管代理任务定位
+│   ├── airy_superv_wdog.c           # macro_d 存活守卫
+│   ├── airy_superv_dev.c            # /dev/airy_superv 故障通道
+│   ├── airy_superv_obs.c            # 监督面只读统计快照
+│   ├── airy_superv.h                # 子系统内部头
+│   └── airy_superv_*_test.c         # 6 个 KUnit 套件
+│      # 注：die_notifier 由 security/airy/airy_die_notify.c 统一注册；
+│      #     内存/时间/对象/中断/BPF 五个 corekern 子目录与三个 superv
+│      #     包装已移除（无调用方，DR-1），需要时随集成层重新引入；
+│      #     seL4 MCS 映射随调度后端（M3）一并落地。
 │
 ├── log/                              # 内核日志（A-ULP 内核侧）
 │   ├── airy_log_kern.c              # printk 8 级映射
@@ -1653,8 +1661,11 @@ graph TD
 **文件**：
 - `stc_policy.c`：4 策略枚举实现（stc_realtime/stc_interactive/stc_agent/stc_batch）
 - `stc_dispatch.c`：派发到 SCHED_DEADLINE/SCHED_FIFO/EEVDF 原生调度类
-- `stc_mcs_map.c`：seL4 MCS 语义映射
 - `stc_stats.c`：调度统计
+- `stc_trace.c`：调度决策追踪
+
+> 0.0.5 不实装 seL4 MCS 语义映射：调度后端本身仍在 M3。映射表没有调用方，
+> 按 DR-1 与后端一起落地，不在本版留空壳。
 
 **约束**：
 - 禁止 `SCHED_AGENT` 宏定义（约束 7）
@@ -1663,13 +1674,22 @@ graph TD
 
 ### 9.4 Micro-Supervisor 内核模块
 
-**路径**：`kernel/kernel/superv/`（4 个 .c）
+**路径**：`kernel/superv/`（10 源文件 + 6 KUnit）
 
 **文件**：
 1. `airy_superv_init.c`：Micro-Supervisor 初始化入口（`late_initcall`）
-2. `airy_cap_check_superv.c`：v1.1 slowpath LSM 钩子（C-S9 失败接管，详见 [07-airy-lsm-design.md §3.3](../110-security/07-airy-lsm-design.md)）
-3. `airy_ipc_freeze_superv.c`：`ring->frozen = true`（`smp_store_release`）
-4. `airy_eventfd_superv.c`：`eventfd_signal` 非阻塞通知
+2. `airy_superv_proto.c`：协议状态与命令校验（`[IND]` 间接层）
+3. `airy_superv_exec.c`：命令执行入口
+4. `airy_superv_adjud.c`：裁决执行（句柄吊销/复活）
+5. `airy_superv_fault.c`：安全故障观测
+6. `airy_superv_ring.c`：IPC Ring 冻结/解冻与 eventfd 通知
+7. `airy_superv_task.c`：受管代理任务定位
+8. `airy_superv_wdog.c`：`macro_d` 存活守卫
+9. `airy_superv_dev.c`：`/dev/airy_superv` 故障通道
+10. `airy_superv_obs.c`：监督面只读统计快照
+
+> 0.0.5 不设 `*_superv.c` 二次包装：监督面直接调用 `security/airy/` 的
+> `airy_ipc_freeze_ring`／`airy_eventfd_signal_fault`，同一能力只有一条入口。
 
 **冷酷执法 4 步流程**：
 1. 检测（`airy_uring_cmd_check`）

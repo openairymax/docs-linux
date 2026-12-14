@@ -266,7 +266,7 @@ kernel/                         # kernel 子仓本身是 Linux 6.6 完整 fork�
 └── tests/airymax/              # Airymax 专属测试用例（跨子仓集成测试在 tests-linux/integration/）[IND]
 ```
 
-> **代码组织模型（Model A）**：kernel/ 子仓本身就是 Linux 6.6 完整 fork，Airymax 修改**直接写入上游子系统目录**（如 `mm/airymax_mm.c`、`kernel/sched/airy_sched.c`、`security/airy/airy_lsm.c`），**不使用 `patches/` 隔离层**。早期设计稿中的 `patches/user-sched-agent/`、`patches/io_uring-ipc/`、`patches/bpf-struct-ops/`、`patches/capability/`、`patches/rust-drivers/`、`patches/microkernel/` 等概念分组已合并到 fork 模型下的对应子系统目录（`corekern/sched/`、`corekern/ipc/`、`corekern/bpf/`、`corekern/object/`、`rust/`、上游 `fs/`+`net/`+`drivers/` 等）。权威源：[07-directory-structure.md §4](../10-architecture/07-directory-structure.md)。
+> **代码组织模型（Model A）**：kernel/ 子仓本身就是 Linux 6.6 完整 fork，Airymax 修改**直接写入上游子系统目录**（如 `mm/airymax_mm.c`、`kernel/sched/airy_sched.c`、`security/airy/airy_lsm.c`），**不使用 `patches/` 隔离层**。早期设计稿中的 `patches/user-sched-agent/`、`patches/io_uring-ipc/`、`patches/bpf-struct-ops/`、`patches/capability/`、`patches/rust-drivers/`、`patches/microkernel/` 等概念分组已合并到 fork 模型下的对应子系统目录（`corekern/sched/`、`corekern/ipc/`、`rust/`、上游 `fs/`+`net/`+`drivers/` 等）。权威源：[07-directory-structure.md §4](../10-architecture/07-directory-structure.md)。
 
 ### 3.1 corekern/sched — sched_tac 策略守护进程 \[SS]
 
@@ -275,9 +275,11 @@ kernel/                         # kernel 子仓本身是 Linux 6.6 完整 fork�
 - `stc_policy.c`：4 类策略枚举定义（`stc_realtime` / `stc_interactive` / `stc_agent` / `stc_batch`），数值与 \[SC] `AIRY_SCHED_POLICY_*` 宏对齐 \[SS]。
 - `stc_policy.h`：策略枚举与回调签名内部头文件（与 \[SC] `sched.h` 对齐）\[SS]。
 - `stc_dispatch.c`：sched_tac → 原生 Linux 调度类派发（SCHED_DEADLINE/SCHED_FIFO/SCHED_NORMAL(EEVDF)/SCHED_BATCH），记录派发日志并更新统计 \[SS]。
-- `stc_mcs_map.c`：seL4 MCS（Mixed-Criticality Systems）关键性标志 → Linux 调度策略 + GFP 分配提示映射（低 16 位 SCHED_\* 策略 + 高 16 位 GFP mask）\[SS]。
 - `stc_stats.c`：sched_tac 派发统计（全局 atomic 计数器 + 按策略分解，通过 `stc_stats_read()` 查询）\[SS]。
+- `stc_trace.c`：调度决策追踪（环形缓冲，供用户态策略 daemon 读取）\[SS]。
 - 调度策略枚举：`stc_realtime` / `stc_interactive` / `stc_agent` / `stc_batch`（用户态策略枚举，通过 `struct airy_sched_ops` 暴露回调，非 BPF struct\_ops）\[SS]。
+
+> **0.0.5 未实装**：seL4 MCS（Mixed-Criticality Systems）关键性标志到 Linux 调度策略 + GFP 提示的映射随调度后端（M3）一起落地，本版不保留无调用方的映射表（DR-1）。
 
 ### 3.2 corekern/ipc — io\_uring IPC 内核侧 \[SS]
 
@@ -288,20 +290,18 @@ kernel/                         # kernel 子仓本身是 Linux 6.6 完整 fork�
 - `airy_ipc_zero_copy.c`：registered-buffer + mmap 零拷贝路径，`alloc_pages` + `vm_insert_pages` 映射（不使用 DMA coherent memory，ALK-6.6 约束）\[SS]。
 - `airy_ipc_internal.h`：ring 实例与内部数据结构（`struct airy_ipc_ring`），仅供 corekern/ipc 内部引用 \[SS]。
 
-### 3.3 corekern/bpf — eBPF struct\_ops 扩展 \[SS]
+### 3.3 corekern/bpf — eBPF struct\_ops 扩展（0.0.5 未实装）\[SS]
 
-eBPF struct\_ops 扩展，struct\_ops 状态机与 common\_value \[SC] 与 agentrt 共享：
+struct\_ops 状态机与 common\_value \[SC] 契约保持不变，但 0.0.5 不提供内核侧实现：
 
-- `airy_struct_ops.c`：Airymax 专属 struct\_ops 值类型定义 + 状态机（INIT/REGISTERED/ACTIVE/DRAINING 4 态），仅在 `CONFIG_BPF=y` 时编译，实际 `bpf_struct_ops` 注册延迟到集成层 \[SS]。
-- `airy_bpf_probe.c`：BPF 可观测性探针，提供 `airy_bpf_probe_trace()` 轻量级 tracing（基于内核 printk ring 缓冲），仅在 `CONFIG_BPF=y` 时编译 \[SS]。
-- 与 `bpf_struct_ops.h`（补充共享文件，非 \[SC] 核心头文件）协作。
-- 自定义 kfunc 导出（`bpf_agent_decision_get` 等）与 ringbuf 事件格式（与 agentrt AgentsIPC 128B 消息头同源）由集成层承载。
+- 契约侧：`include/uapi/linux/airymax/bpf_struct_ops.h` 已冻结，状态机枚举（INIT/REGISTERED/ACTIVE/DRAINING）进 UAPI，供集成层与用户态共享。
+- 内核侧：本版没有 `airy_struct_ops.c` / `airy_bpf_probe.c`。这两份实现在树内零调用、无 `EXPORT_SYMBOL`，且 `bpf_struct_ops` 注册本就要延迟到集成层，按 DR-1 与集成层一起引入，不留在树里当无主代码。
+- 自定义 kfunc 导出（`bpf_agent_decision_get` 等）与 ringbuf 事件格式（与 agentrt AgentsIPC 128B 消息头同源）同样由集成层承载。
 
-### 3.4 corekern/object — capability 内核侧 \[SS]
+### 3.4 corekern/object — capability 内核侧（0.0.5 未实装）\[SS]
 
-内核对象管理基础设施，借鉴 seL4 capability 模型（ES-SEL4-05\~09）：
+内核对象管理基础设施，借鉴 seL4 capability 模型（ES-SEL4-05\~09）。0.0.5 不保留通用对象层：唯一有实际消费者的对象生命周期跟踪已经收敛到 `security/airy/` 的静态数组 + epoch 撤销，通用原语没有第二处调用方。
 
-- `airy_object.c`：内核对象管理基础原语（`DEFINE_SPINLOCK` + `LIST_HEAD`），为 capability 撤销、IPC 冻结等提供对象生命周期跟踪 \[IND]。
 - **seL4 设计溯源参考**（seL4 源码文件，**agent-linux 不存在对应物理文件**；seL4 风格 CSpace/MDB 设计语义在 v1.0.1 Capability Folding 后工程实现已简化为 `agent_caps[1024]` 静态数组 + Badge 64-bit 编码）：
   - seL4 `cte.c`（设计溯源，非 agent-linux 文件）：CTE（Capability Table Entry）管理语义 \[SS]。
   - seL4 `cspace.c`（设计溯源，非 agent-linux 文件）：CSpace 树形寻址（guard + radix）语义 \[SS]。
@@ -334,7 +334,7 @@ Rust 安全驱动框架（直接写入上游 `rust/` 子系统目录）：
 - `fs/`：VFS 元数据操作下放至用户态服务（与 `services/vfs/` 协作）。
 - `net/`：网络栈用户态化（与 `services/net/` 协作）。
 - `drivers/`：设备驱动拆分至用户态（与 `services/drivers/` 协作）。
-- `corekern/memory/` + `mm/`：Untyped-Retype 内存模型内核接口（借鉴 ES-SEL4-03），与上游 `mm/` 协作。
+- `mm/`：Untyped-Retype 内存模型内核接口（借鉴 ES-SEL4-03），与上游 `mm/` 协作；0.0.5 只保留 L1-L4 分层的数据契约（`memory_types.h`），内核侧分配器增强随集成层落地。
 
 ***
 

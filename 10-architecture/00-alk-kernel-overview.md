@@ -112,7 +112,7 @@ ALK-6.6 = Linux 6.6 LTS (vanilla)                       [IRON-7 基线]
          + 4 核心 syscall（548-551）+ op-dispatch
          + io_uring 数据面（IORING_OP_URING_CMD）
          + 纯 C LSM（airy_lsm，H5 硬约束）
-         + Micro-Supervisor（kernel/superv/，4 个 .c）
+         + Micro-Supervisor（kernel/superv/，10 个 .c + 6 KUnit）
          + Capability 表（agent_caps[1024] 静态数组，字段 80B、sizeof 128B（AIRY_ALIGNED(64) 对齐），1024×128B=128KB，编译期 __airymax_cap_table，sec_d 唯一写者）
 ```
 
@@ -141,12 +141,18 @@ kernel/                          # Linux 6.6 内核源码树
 │   │   └── syscall.xml          # codegen 契约源（R-01）
 │   └── airymax/                 # 内核内部头文件
 ├── kernel/
-│   ├── corekern/                # 核心内核改造（api/bpf/ipc/irq/locking/memory/object/sched/taskflow/time）
-│   └── superv/                  # Micro-Supervisor（4 个 .c + Kbuild）
-│       ├── airy_cap_check_superv.c    # Capability 检查（superv 侧）
-│       ├── airy_eventfd_superv.c      # eventfd 机制
-│       ├── airy_ipc_freeze_superv.c   # IPC 冻结
-│       └── airy_superv_init.c         # Micro-Supervisor 初始化入口
+│   ├── corekern/                # 核心内核改造（api/airy/charset/ipc/locking/sched/taskflow）
+│   └── superv/                  # Micro-Supervisor（10 个 .c + 6 KUnit + Kbuild）
+│       ├── airy_superv_init.c         # Micro-Supervisor 初始化入口
+│       ├── airy_superv_proto.c        # 协议状态与命令校验
+│       ├── airy_superv_exec.c         # 命令执行入口
+│       ├── airy_superv_adjud.c        # 裁决执行（句柄吊销/复活）
+│       ├── airy_superv_fault.c        # 安全故障观测
+│       ├── airy_superv_ring.c         # IPC Ring 冻结/解冻 + eventfd 通知
+│       ├── airy_superv_task.c         # 受管代理任务定位
+│       ├── airy_superv_wdog.c         # macro_d 存活守卫
+│       ├── airy_superv_dev.c          # /dev 故障通道
+│       └── airy_superv_obs.c          # 监督面统计快照
 ├── security/
 │   └── airy/                    # Airy LSM（纯 C，H5 硬约束）
 │       ├── Kbuild               # 构建配置
@@ -178,7 +184,7 @@ ALK-6.6 对 Linux 6.6 vanilla 的改造点清单：
 | 1      | `include/uapi/linux/airymax/`            | \[SC] 共享契约层 12 头文件 + syscall.xml        | 新增     | \~2,000 行      |
 | 2      | `include/uapi/asm-generic/unistd.h`      | 新增 4 核心 syscall 编号（548-551）             | 修改     | \~10 行         |
 | 3      | `arch/x86/entry/syscalls/syscall_64.tbl` | 新增 4 核心 syscall 表项                      | 修改     | \~4 行          |
-| 4      | `kernel/superv/`                         | Micro-Supervisor（4 个 .c + Kbuild）       | 新增     | \~3,000 行      |
+| 4      | `kernel/superv/`                         | Micro-Supervisor（10 个 .c + 6 KUnit + Kbuild） | 新增     | \~3,000 行      |
 | 5      | `kernel/corekern/`                       | 核心内核改造（调度/IPC/内存/capability 原语）         | 新增     | \~15,000 行     |
 | 6      | `security/airy/`                         | Airy LSM（纯 C，H5 硬约束）                    | 新增     | \~5,000 行      |
 | 7      | `include/airymax/`                       | 内核内部头文件                                 | 新增     | \~3,000 行      |
