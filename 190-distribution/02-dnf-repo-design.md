@@ -343,7 +343,7 @@ repomd.xml 是 metadata 的索引文件，定义了所有 metadata 文件的位�
 | 检查 | 位置 | 判据 |
 |------|------|------|
 | 客户端源配置一致性 | `distro/specs/airymaxos-release.spec` 的 `%check` | 五段段名齐全；不含 `$releasever`；三家镜像各出现 5 次；`gpgcheck=0`/`repo_gpgcheck=0` 各 5 处；`enabled=1` 4 处；`everything` 为 `enabled=0` |
-| 源配置烟测 | `distro/ci/run-smoke.sh` 的 `repo_rows` 等函数 | 启用段的 baseurl 必须是 https 的 openEuler 镜像目录，且所有段同源 |
+| 源配置烟测 | `ci/suites/distro/run-smoke.sh` 的 `repo_rows` 等函数 | 启用段的 baseurl 必须是 https 的 openEuler 镜像目录，且所有段同源 |
 | 安装介质包自校验 | `distro/scripts/build-desktop.sh` 的 `check_rpms()` 与 payload 清单 | 出镜像前逐个校验 RPM，坏包使构建失败 |
 | 自建仓 metadata 存在性 | `distro/scripts/build-rpms.sh` 的 `make_repo()` | `repodata/repomd.xml` 必须存在 |
 | 安装介质 comps | `distro/scripts/build-desktop.sh` 的 `make_repo()` | repomd 中必须含 `type="group"` |

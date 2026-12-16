@@ -208,7 +208,7 @@ sysctl --system
 > `/usr/lib/systemd/system-preset/90-airymax.preset` 将整栈钉在 disabled，
 > 防止 `systemctl preset-all` 误启用。本条规则自 `airymaxos-services` 交付
 > 版本起恢复强制，届时安装器在 `%post` 中显式启用。边界校验由
-> `distro/tools/preset_lint.py` 承担，纳入 `distro/ci/run-lint.sh`。
+> `distro/tools/preset_lint.py` 承担，纳入 `ci/suites/distro/run-lint.sh`。
 
 ### 5.2 分区约定
 

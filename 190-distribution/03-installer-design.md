@@ -729,7 +729,7 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
   （该动词依赖总线，对尚未启动的已安装系统没有意义）；OS-OPS-010 的启用动作随
   `airymaxos-services` 同版本落地；
 - 启用边界由 `distro/tools/preset_lint.py`（P001~P006）静态校验，并纳入
-  `distro/ci/run-lint.sh` 统一门禁。
+  `ci/suites/distro/run-lint.sh` 统一门禁。
 
 ---
 

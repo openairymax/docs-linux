@@ -152,7 +152,7 @@ RPM 路径**没有**双跑字节比对门禁：`build-rpms.sh` 只产出 `build-
 
 ```
 ci/ci.sh assemble
-  → distro/ci/run-image-ci.sh
+  → ci/suites/distro/run-image-ci.sh
   → distro/scripts/build-iso.sh（mkksiso）
   → distro/scripts/lib/iso_post.sh（xorriso 写回、isohybrid、implantisomd5）
 ```
