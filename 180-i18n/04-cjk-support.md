@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）CJK 支持详细设计
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）中文/日文/韩文（CJK）显示与输入支持详细设计\
-> **文档版本**：v1.0.2\
-> **最后更新**： 2026-12-10\
+> **文档版本**：v1.0.3\
+> **最后更新**： 2026-12-16\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **理论根基**：Linux 6.6 内核基线工程思想 + seL4 微内核设计思想 + Airymax 体系并行论\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0
@@ -312,6 +312,16 @@ airymaxos-fonts-cjk-common-1.0.1-1.noarch.rpm    # 通用 CJK（共享字形）
 > `99-airymaxos-default.gschema.override` 把该键设为
 > `'Noto Sans Mono CJK SC 12'`，comps 桌面组
 > 同批把字体包列为必备，两者缺一都会回落到 DejaVu。
+>
+> **0.0.5 实装口径（2026-12-16）**：mate-terminal 一类终端自持 GSettings
+> profile，`gschema` 的 `monospace-font-name` 管不到它，它按通用族名
+> `Monospace` 查 fontconfig。0.0.5 随 `airymaxos-release` 安装
+> `/etc/fonts/conf.d/66-airymaxos-monospace.conf`，把
+> `Noto Sans Mono CJK SC` prepend 到 `monospace` 族；缺这条规则时
+> `fc-match monospace` 仍落到 DejaVu Sans Mono，汉字逐字回退而非 2:1 步进。
+> 285H 现场 `fc-match monospace` 已解析到 `NotoSansCJK-Regular.ttc`
+> （family `Noto Sans Mono CJK SC`），桌面测试
+> `test_monospace_alias_prefers_noto_cjk` 守住该规则。
 
 ### 3.2 fontconfig 配置
 
@@ -487,8 +497,10 @@ int airy_terminal_center_print(WINDOW *win, int row, int max_col,
 ### 4.4 控制台 VT 与开机 TUI 字体
 
 桌面终端之外，还有两处文本面跑在 Linux 控制台（VT）上、没有自带字形：
-登录前的控制台与 boot TUI（向 tty1 写 ANSI 的全 Rust 程序，界面文案全 ASCII）。
-这两处的可读性只由 kbd 控制台点阵字体决定。
+登录前的控制台与 boot TUI（0.0.5 起在可用帧缓冲时改为 `/dev/fb0` 直写并
+自带字形的全 Rust 程序；无帧缓冲时退回向 tty1 写 ANSI，该回退文案保持
+ASCII）。控制台侧的可读性由 kbd 控制台点阵字体决定，boot TUI 帧缓冲路径
+的字形由下方内嵌图集提供。
 
 0.0.5 之前用 `latarcyrheb-sun32`（16x32），它只是 8x16 的整倍放大：笔画固定
 4px、`H` 墨迹占满 14/16 字宽，中英混排又粗又挤。0.0.5 随 `airymaxos-release`
@@ -498,8 +510,24 @@ int airy_terminal_center_print(WINDOW *win, int row, int max_col,
 
 控制台字体由 `desktop/console-font.sh` 只定义一次（默认值、路径与日志），
 `%post` 与 kickstart 各调用一次；`%check` 断言文件存在、gzip 完整与 PSF2
-魔数 `72b5`。VT 不加载 CJK 字形是既定边界（内核控制台无 CJK 字体支撑），
-故 boot TUI 界面文案保持纯 ASCII，中文只出现在注释与测试。
+魔数 `72b5`。
+
+**boot TUI 中文显示（0.0.5 实装口径 2026-12-16）**：Linux VT 的字形表上限
+512 且不支持真双宽，纯 VT 输出无法解决汉字方块，故 boot TUI 改为帧缓冲
+直写：打开 `/dev/fb0`（`SupplementaryGroups=video` 提供权限）并
+`KDSETMODE(KD_GRAPHICS)` 接管终端，按 32x32 像素网格直接绘字；字形来自
+编译期嵌入的 Noto Sans Mono CJK SC 位图图集
+（`crates/boot-tui/data/cjk-glyphs.bin`，`AGLY0001` 格式，21876 个字形、
+2,887,644 字节，OFL 1.1 许可见同目录 `LICENSE-noto-cjk`，登记于
+`system/tui/assets.ledger` 的 `cjk-glyph-atlas`），不依赖根文件系统上的
+字体文件。帧缓冲不可用、控制台字号异常或回退到 VT 时，仍走 ANSI 输出并
+保留可读性。`boot-tui.service` 必须保持 `TTYReset=no`：systemd 的
+`TTYReset=yes` 会在 boot-tui 设置 `KD_GRAPHICS` 后把终端复位回 `KD_TEXT`，
+fbcon 重绘随即清空帧缓冲，标题栏与顶部初始行永久缺失；终端恢复由 boot-tui
+自己负责（退出恢复 termios 与 `KD_TEXT`），退出后 `getty@tty1` 自带复位再
+清理一次。F5 重绘走强制整屏路径，不受逐行比对优化影响。285H 实机帧缓冲
+抓帧确认标题栏、初始行、中文正文与 footer 完整、无方块，F5 注入后顶部
+8 行由全零恢复为完整亮区（76227 非零字节）。
 
 ---
 
