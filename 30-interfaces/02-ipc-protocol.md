@@ -595,9 +595,10 @@ BUILD_BUG_ON(sizeof(struct airy_ipc_cmd) > 80);
 
 **OLK 6.6 内核侧访问**：
 
-- `struct io_uring_cmd` 的 `pdu[32]` 是 32 字节内联数据区，仅存储 `cmd` 的前 32 字节副本（OLK 6.6 标准 `include/linux/io_uring.h`）。
-- `io_uring_cmd_to_pdu()` 宏用于快速访问前 32 字节，fastpath 路径仅依赖前 32 字节时使用。
-- 完整的 80 字节 `cmd` 数据需通过 `ioucmd->sqe->cmd` 访问原始 SQE 区域（含扩展 64 字节）。
+- SQE128 模式下 SQE 为 128 字节（标准 64B + 扩展 64B），SQE cmd 区经 `io_uring_sqe_cmd(ioucmd->sqe)` 访问（偏移 48，`IORING_SETUP_SQE128` 下可用 80 字节）。
+- capability badge 位于该 cmd 区前 8 字节（小端 LE），由 `get_unaligned_le64(io_uring_sqe_cmd(ioucmd->sqe))` 读取；`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`。
+- 内核不得从 `struct io_uring_cmd` 的私有 `pdu[]` 读取徽章：`pdu[]` 属内核内部布局，用户态无法填充，且会与 SQE cmd 区契约产生语义错位。
+- `airy_cap_badge_ok()` 对空槽施加零标签门（`ok_tag &= airy_ct_nz32(randtag)`），空槽 epoch=1、tag=0 不匹配任何徽章。
 - fastpath 校验与投递详见 [07-ipc-fastpath.md §5.2](07-ipc-fastpath.md) + §5.7。
 
 **对齐说明**：

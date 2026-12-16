@@ -698,8 +698,8 @@ static int airy_cogn_uring_cmd(struct agent_device *adev,
     const struct airy_uring_cmd_hdr *hdr;
     int rc;
 
-    /* 1. 解析命令头（OLK 6.6 io_uring_cmd_to_pdu 宏访问 pdu[32]） */
-    hdr = io_uring_cmd_to_pdu(ioucmd, const struct airy_uring_cmd_hdr);
+    /* 1. 解析命令头（SQE cmd 区经 OLK 6.6 io_uring_sqe_cmd(ioucmd->sqe) 访问，偏移 48） */
+    hdr = (const struct airy_uring_cmd_hdr *)io_uring_sqe_cmd(ioucmd->sqe);
     if (hdr->magic != AIRY_URING_CMD_MAGIC)
         return -AIRY_EINVAL;
 

@@ -287,7 +287,7 @@ DevStation 与 agentrt commons AI 助手语义同源 [SS]，通过 io_uring IPC 
  * 50-engineering-standards/120-cross-project-code-sharing.md §Layout C） */
 ```
 
-> **SSoT 声明**：本节 IPC 128B 消息头不再就地定义，以 `include/uapi/linux/airymax/ipc.h`（物理宿主见 `50-engineering-standards/120-cross-project-code-sharing.md` §Layout C）为单一数据源。结构体名称为 `struct airy_ipc_msg_hdr`，按 OLK 6.6 工程规范使用 `__aligned(64)` 对齐（**禁止**紧凑打包属性与显式 `__attribute__((aligned(...)))` 形式，参考 OLK 6.6 `struct ethhdr`/`struct iphdr` 手动安排字段自然对齐）与 `__u32`/`__u16`/`__u64`/`__u8` UAPI 类型。UAPI 标准路径 `include/uapi/linux/airymax/`，io_uring 命令访问通过 `io_uring_cmd_to_pdu(cmd, pdu_type)` 安全宏读取 `pdu[32]` 字段，完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名，`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。`CONFIG_SECURITY_AIRY` 默认为 `n`。
+> **SSoT 声明**：本节 IPC 128B 消息头不再就地定义，以 `include/uapi/linux/airymax/ipc.h`（物理宿主见 `50-engineering-standards/120-cross-project-code-sharing.md` §Layout C）为单一数据源。结构体名称为 `struct airy_ipc_msg_hdr`，按 OLK 6.6 工程规范使用 `__aligned(64)` 对齐（**禁止**紧凑打包属性与显式 `__attribute__((aligned(...)))` 形式，参考 OLK 6.6 `struct ethhdr`/`struct iphdr` 手动安排字段自然对齐）与 `__u32`/`__u16`/`__u64`/`__u8` UAPI 类型。UAPI 标准路径 `include/uapi/linux/airymax/`，io_uring 命令访问通过 `io_uring_sqe_cmd(ioucmd->sqe)` 读取 SQE cmd 区（偏移 48，徽章前 8 字节小端 LE），完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名，`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。`CONFIG_SECURITY_AIRY` 默认为 `n`。
 
 **示例交互**：
 ```bash
@@ -452,7 +452,7 @@ v1.0.1 Capability Folding（ADR-014 seL4 唯一来源，参见 `docs/architectur
 - **O(1) 撤销**（`airy_cap_epoch_bump(agent_id)` per-agent，K9-1 主要机制）：config_d 热重载触发 sec_d 推进 per-agent Epoch，全集群 100ms 内完成 Badge 失效。
 - **fastpath C-S9 内联校验（~10ns）+ slowpath LSM 钩子**：config_d 通过 sysfs（`/sys/fs/airymax/fastpath_c_s9_enabled`）控制 fastpath 开关；slowpath 走 airy_lsm（`LSM_ORDER_MUTABLE`，禁止 `LSM_ORDER_FIRST`）。
 - **v1.0.1 Syscall 24 槽位**：config_d 通过 sysfs（`/sys/fs/airymax/syscall_table_size`）暴露槽位数量；airymaxmon 监控 syscall 调用统计。
-- **io_uring SQE128 模式**：cmd 扩展至 80 字节（16→80），通过 `io_uring_cmd_to_pdu(cmd, pdu_type)` 安全宏访问 `pdu[32]` 字段；完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名；`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。
+- **io_uring SQE128 模式**：cmd 扩展至 80 字节（16→80），通过 `io_uring_sqe_cmd(ioucmd->sqe)` 访问 SQE cmd 区（偏移 48，徽章前 8 字节 LE；`ioucmd->sqe` 为空 fail-closed 返回 `-AIRY_ECAP_BADGE`）；完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名；`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。
 
 ### 6.6 12 daemon 完整名单与系统子仓协作
 
@@ -650,7 +650,7 @@ graph TD
 | v1.0.1 Capability Folding | `agent_caps[1024]` + 64-bit Badge + O(1) 撤销 + fastpath C-S9 + slowpath airy_lsm（`LSM_ORDER_MUTABLE`）均在 §6.5 引用 | PASS |
 | 12 daemon 完整列表 | sec_d/cogn_d/mem_d/gateway_d/logger_d/macro_d/audit_d/sched_d/dev_d/net_d/vfs_d/config_d 共 12 个均在 §6.6 列出 | PASS |
 | ADR-014 引用 | §2 与 §6.5 引用 ADR-014（seL4 唯一来源） | PASS |
-| OLK 6.6 工程规范 | `__aligned(64)` + `io_uring_cmd_to_pdu` + `io_uring_cmd_done` 4 参数 + `security_uring_cmd` 单参数钩子 + SQE128 cmd[80] + `CONFIG_SECURITY_AIRY` default 'n' | PASS |
+| OLK 6.6 工程规范 | `__aligned(64)` + `io_uring_sqe_cmd` + `io_uring_cmd_done` 4 参数 + `security_uring_cmd` 单参数钩子 + SQE128 cmd[80] + `CONFIG_SECURITY_AIRY` default 'n' | PASS |
 | 不移植特性声明 | 无 KABI_RESERVE/BPF_SCHED/KMSAN/etmem/dynamic_pool/numa_remote | PASS |
 | 横切关注点声明 | §1.1 声明系统贯穿 4 大数据流 | PASS |
 | Mermaid 图 | §6.7 sequenceDiagram + §6.8 graph TD（≥2，含 [DSL] 降级与 Capability Folding 子图） | PASS |

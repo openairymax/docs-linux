@@ -339,7 +339,7 @@ gateway\_d 是 agentrt gateway 在 OS 级的升级形态 \[SS]：
  * 50-engineering-standards/120-cross-project-code-sharing.md §Layout C） */
 ```
 
-> **SSoT 声明**：本节 IPC 128B 消息头不再就地定义，以 `include/uapi/linux/airymax/ipc.h`（物理宿主见 `50-engineering-standards/120-cross-project-code-sharing.md` §Layout C）为单一数据源。结构体名称为 `struct airy_ipc_msg_hdr`，按 OLK 6.6 工程规范使用 `__aligned(64)` 对齐（**禁止**紧凑打包属性与显式 `__attribute__((aligned(...)))` 形式，参考 OLK 6.6 `struct ethhdr`/`struct iphdr` 手动安排字段自然对齐）与 `__u32`/`__u16`/`__u64`/`__u8` UAPI 类型。UAPI 标准路径 `include/uapi/linux/airymax/`，io\_uring 命令访问通过 `io_uring_cmd_to_pdu(cmd, pdu_type)` 安全宏读取 `pdu[32]` 字段，完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名，`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。`CONFIG_SECURITY_AIRY` 默认为 `n`。
+> **SSoT 声明**：本节 IPC 128B 消息头不再就地定义，以 `include/uapi/linux/airymax/ipc.h`（物理宿主见 `50-engineering-standards/120-cross-project-code-sharing.md` §Layout C）为单一数据源。结构体名称为 `struct airy_ipc_msg_hdr`，按 OLK 6.6 工程规范使用 `__aligned(64)` 对齐（**禁止**紧凑打包属性与显式 `__attribute__((aligned(...)))` 形式，参考 OLK 6.6 `struct ethhdr`/`struct iphdr` 手动安排字段自然对齐）与 `__u32`/`__u16`/`__u64`/`__u8` UAPI 类型。UAPI 标准路径 `include/uapi/linux/airymax/`，io\_uring 命令访问通过 `io_uring_sqe_cmd(ioucmd->sqe)` 读取 SQE cmd 区（偏移 48，徽章前 8 字节小端 LE），完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名，`security_uring_cmd` LSM 钩子为单参数 `struct io_uring_cmd *ioucmd`。`CONFIG_SECURITY_AIRY` 默认为 `n`。
 
 ***
 
@@ -453,7 +453,7 @@ v1.0.1 Capability Folding（ADR-014 seL4 唯一来源，参见 `docs/architectur
 - **64-bit Badge 布局**（`Epoch<<48 | RandomTag<<16 | Perms`）：跨节点 IPC 时 gateway\_d 验证对端 Badge 的 Epoch 是否在本节点 gossip 窗口内（100ms 偏差容忍），超出窗口则触发 §6.4 \[DSL] 降级。
 - **O(1) 撤销**（`airy_cap_epoch_bump(agent_id)` per-agent，K9-1 主要机制）：CRD 删除事件触发秒级 per-agent Epoch 推进，全集群 100ms 内完成 Badge 失效；CNI 网络策略联动纯 C LSM（airy_lsm）`uring_cmd` 单参数钩子（`struct io_uring_cmd *ioucmd`）即时阻断已撤销 capability 的 io\_uring 提交。
 - **fastpath C-S9 内联校验（~10ns）+ slowpath LSM 钩子**：gateway\_d 跨节点 RPC 入口先走 fastpath C-S9 内联校验（~10ns），未命中或 Epoch 偏差时退化为 slowpath 走 airy\_lsm（`LSM_ORDER_MUTABLE`，非 `LSM_ORDER_FIRST`）钩子做完整 Cupolas blob 验证。
-- **io\_uring SQE128 模式**：cmd 扩展至 80 字节（16→80），通过 `io_uring_cmd_to_pdu(cmd, pdu_type)` 安全宏访问 `pdu[32]` 字段；完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名。
+- **io\_uring SQE128 模式**：cmd 扩展至 80 字节（16→80），通过 `io_uring_sqe_cmd(ioucmd->sqe)` 访问 SQE cmd 区（偏移 48，徽章前 8 字节 LE；`ioucmd->sqe` 为空 fail-closed 返回 `-AIRY_ECAP_BADGE`）；完成路径调用 `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数签名。
 
 ### 6.6 gateway\_d 跨节点 Badge 一致性职责
 
@@ -651,7 +651,7 @@ graph TD
 | 跨节点 Badge 一致性 | gateway\_d gRPC over QUIC + mTLS + X.509 + gossip 100ms + per-node Badge 重编译 + §6.6 SSoT 引用 | PASS |
 | 12 daemon 完整性 | sec\_d/cogn\_d/mem\_d/gateway\_d/logger\_d/macro\_d/audit\_d/sched\_d/dev\_d/net\_d/vfs\_d/config\_d 共 12 个均在 §6.7 列出 | PASS |
 | ADR-014 引用 | §2 与 §6.5 引用 ADR-014（seL4 唯一来源） | PASS |
-| OLK 6.6 工程规范 | `__aligned(64)` + `io_uring_cmd_to_pdu` + `io_uring_cmd_done` 4 参数 + `security_uring_cmd` 单参数钩子 + SQE128 cmd[80] + `CONFIG_SECURITY_AIRY` default 'n' | PASS |
+| OLK 6.6 工程规范 | `__aligned(64)` + `io_uring_sqe_cmd` + `io_uring_cmd_done` 4 参数 + `security_uring_cmd` 单参数钩子 + SQE128 cmd[80] + `CONFIG_SECURITY_AIRY` default 'n' | PASS |
 | 不移植特性声明        | 无 KABI\_RESERVE/BPF\_SCHED/KMSAN/etmem/dynamic\_pool/numa\_remote | PASS |
 | 横切关注点声明        | §1.1 声明云原生贯穿 4 大数据流                                               | PASS |
 | Mermaid 图      | §6.8 sequenceDiagram + §6.9 graph TD（≥2，含 \[DSL] 降级与 Capability Folding 子图） | PASS |

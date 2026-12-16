@@ -484,7 +484,7 @@ CBMC 形式化验证基于若干前提假设，这些假设构成验证结果的
 
 **微基准**（指标与 agentrt 同源 \[SS]）：
 
-- IPC 延迟：测量 io\_uring IPC 延迟（μs 级，验证 128B msg\_hdr + `io_uring_cmd_to_pdu(cmd, pdu_type)` 访问 pdu[32] 字段 + `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数完成 \[SC]）\[SS]。
+- IPC 延迟：测量 io\_uring IPC 延迟（μs 级，验证 128B msg\_hdr + `io_uring_sqe_cmd(ioucmd->sqe)` 访问 SQE cmd 区（偏移 48，徽章前 8 字节 LE）+ `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数完成 \[SC]）\[SS]。
 - 调度延迟：测量 sched\_tac 调度延迟（验证 SCHED\_DEADLINE/SCHED\_FIFO/EEVDF 调度类，仅 sched\_tac，不使用 BPF 调度器，不使用 7 号调度类 \[SC]）\[SS]。
 - 内存吞吐：测量 CXL/PMEM 内存带宽（验证 MemoryRovol \[SC]）\[SS]。
 - I/O 吞吐：测量 io\_uring I/O 吞吐（SQE128 模式，cmd 扩展至 80 字节）\[IND]。
@@ -526,7 +526,7 @@ agent-linux 的 12 daemon 完整名单（ADR-014 确立 seL4 唯一来源，微�
 | `sec_d` | Badge 编译串行化 + 令牌桶限流 + fastpath C-S9 校验 + `agent_caps[1024]` 写者独占 + `AIRY_ESEC_D_THROTTLED=-83` 错误码路径 + `airy_sys_call`（syscall 548）入口 | security\_types.h + error.h + syscalls.h \[SC] | P0 |
 | `cogn_d` | CoreLoopThree 三阶段状态转换 + Thinkdual 模式 + LLM 推理阶段枚举 + `airy_sys_clt_notify`（syscall 551）认知阶段记录 | cognition\_types.h + syscalls.h \[SC] | P1 |
 | `mem_d` | MemoryRovol L1-L4 快照 + GFP 掩码 + PMEM 持久化接口 + `airy_sys_rovol_ctl`（syscall 549） | memory\_types.h + syscalls.h \[SC] | P0 |
-| `gateway_d` | io_uring IPC SQE128 + 128B msg\_hdr + magic 0x41524531 + `io_uring_cmd_to_pdu` 访问 | ipc.h \[SC] | P0 |
+| `gateway_d` | io_uring IPC SQE128 + 128B msg\_hdr + magic 0x41524531 + `io_uring_sqe_cmd` 访问凭证 | ipc.h \[SC] | P0 |
 | `logger_d` | 128B 日志记录 + `AIRY_LOG_MAGIC` + 5 级日志枚举 + printk 映射 | log\_types.h \[SC] | P1 |
 | `macro_d` | Macro-Supervisor 监管策略 + SIGKILL 故障处理 + `airy_fault_enforce()` 联动 | error.h + lsm\_types.h \[SC] | P0 |
 | `audit_d` | 审计日志完整性 + `AIRY_FAULT_AUDIT_TAMPER = 0x100B` 检测 + 防篡改 | error.h \[SC] | P0 |

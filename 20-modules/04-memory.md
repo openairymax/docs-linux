@@ -455,20 +455,21 @@ OLK 6.6 内核基线下，记忆卷载数据面完全由 io_uring 承载（v1.0.
 
 | 规范 | 说明 |
 | --- | --- |
-| `io_uring_cmd_to_pdu(cmd, pdu_type)` | OLK 6.6 安全宏，访问 `struct io_uring_cmd` 的 `pdu[32]` 字段（仅内联存储 cmd 前 32 字节副本） |
+| `io_uring_sqe_cmd(ioucmd->sqe)` | OLK 6.6 标准内联，访问 SQE cmd 区（偏移 48，SQE128 下 80 字节）；徽章取前 8 字节小端 LE，禁止从私有 `pdu[]` 读取 |
 | `io_uring_cmd_done(cmd, ret, res2, issue_flags)` | OLK 6.6 标准 4 参数完成接口（禁止使用旧版 2 参数变体） |
 | `security_uring_cmd(struct io_uring_cmd *ioucmd)` | OLK 6.6 LSM 钩子，**单参数**——airy_lsm 通过 `LSM_ORDER_MUTABLE` 注册叠加 Badge 审计 |
 | SQE128 模式 | `IORING_SETUP_SQE128`——SQE 64B→128B，cmd 16B→80B，承载 `airy_ipc_cmd` |
 | UAPI 路径 | `include/uapi/linux/airymax/`（标准路径） |
 
-**mem_d 使用 `io_uring_cmd_to_pdu()` 示例**：
+**mem_d 使用 `io_uring_sqe_cmd()` 示例**：
 
 ```c
-/* mem_d io_uring cmd 处理——访问 pdu[32] 字段 */
+/* mem_d io_uring cmd 处理——访问 SQE cmd 区（偏移 48） */
 static int mem_d_uring_cmd_handler(struct io_uring_cmd *ioucmd)
 {
-    /* pdu[32] 仅承载前 32 字节副本——含 rovol_opcode + agent_id */
-    struct airy_rovol_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_rovol_cmd);
+    /* SQE cmd 区承载 rovol_opcode + agent_id 等命令载荷；徽章在前 8 字节 LE */
+    struct airy_rovol_cmd *cmd =
+        (struct airy_rovol_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
     int ret;
 
     /* fastpath C-S9 Badge 校验已在 io_uring issue 路径内联完成 */
@@ -847,7 +848,7 @@ AirymaxOS 用户态 **12 daemon**（daemon 命名后缀统一为 `_d`，**无例
 - [01-kernel.md §14.2](01-kernel.md)（12 daemon 内核切入点）
 - [03-security.md](03-security.md)（Badge 权限 + sec_d 协作 + 记忆加密）
 - [30-interfaces/01-syscalls.md](../30-interfaces/01-syscalls.md)（`airy_sys_rovol_ctl` 编号 549 + 24 槽位 syscall 表）
-- [30-interfaces/07-ipc-fastpath.md](../30-interfaces/07-ipc-fastpath.md)（io_uring SQE128 模式 + `io_uring_cmd_to_pdu()` + `io_uring_cmd_done()` 4 参数）
+- [30-interfaces/07-ipc-fastpath.md](../30-interfaces/07-ipc-fastpath.md)（io_uring SQE128 模式 + `io_uring_sqe_cmd()` 访问 SQE cmd 区 + `io_uring_cmd_done()` 4 参数）
 - [30-interfaces/08-sc-error-contract.md](../30-interfaces/08-sc-error-contract.md)（`AIRY_ECAP_FROZEN = -82` + `AIRY_ECAP_PERM = -81`）
 - [10-architecture/05-adrs.md#adr-012](../10-architecture/05-adrs.md)（ADR-012 微内核化改造技术路线）
 - [10-architecture/05-adrs.md#adr-014](../10-architecture/05-adrs.md)（ADR-014 微内核设计思想来源单一化——仅 seL4）
@@ -866,7 +867,7 @@ AirymaxOS 用户态 **12 daemon**（daemon 命名后缀统一为 `_d`，**无例
 - Linux 6.6 DAX 文档（`fs/dax.c`）
 - Linux 6.6 CXL bus 文档（`drivers/cxl/`）
 - Linux 6.6 ZONE\_DEVICE 文档（`include/linux/mmzone.h`）
-- Linux 6.6 `include/uapi/linux/io_uring.h`（`io_uring_cmd_to_pdu()` 安全宏 + `io_uring_cmd_done()` 4 参数 + `IORING_SETUP_SQE128` + registered buffer 接口）
+- Linux 6.6 `include/uapi/linux/io_uring.h`（`io_uring_sqe_cmd()` 访问 SQE cmd 区 + `io_uring_cmd_done()` 4 参数 + `IORING_SETUP_SQE128` + registered buffer 接口）
 - Linux 6.6 `mm/page_alloc.c`（`alloc_pages()` + `alloc_pages_bulk_array()` 接口）
 - PMEM 文档（Intel）
 - agent-linux 内存管理文档

@@ -757,7 +757,7 @@ io_uring 内核侧 issue 路径
 **io_uring 工程规范**（OLK 6.6）：
 
 - SQE128 模式：`IORING_SETUP_SQE128`，cmd 扩展至 80 字节（16→80）。
-- PDU 访问：`io_uring_cmd_to_pdu(cmd, pdu_type)` 安全宏访问 `pdu[32]` 字段。
+- SQE cmd 区访问：经 `io_uring_sqe_cmd(ioucmd->sqe)` 读取 SQE cmd 区（偏移 48，SQE128 下 80 字节），徽章取前 8 字节小端 LE，禁止从私有 `pdu[]` 读取。
 - 完成接口：`io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数。
 - uring\_cmd LSM 钩子：单参数 `struct io_uring_cmd *ioucmd`。
 

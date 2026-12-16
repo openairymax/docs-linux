@@ -18,7 +18,7 @@ agent-linux（AirymaxOS）的极境内核定位为 **"对 Linux 6.6 进行 seL4 
 - **基座**：Linux 6.6 内核（ADR-012）——继承 Linux 30 年积累的硬件支持与生态兼容性
 - **思想来源**：seL4 微内核工程思想（ADR-014）——Liedtke 极简原则、capability 单一安全模型、消息传递 IPC、服务用户态化、形式化验证；**不引入 Zircon/Minix3**
 - **改造手段**：sched_tac（不使用 sched_ext）+ IORING_OP_URING_CMD（不使用 page flipping）+ 纯 C LSM（不使用 BPF LSM）+ alloc_pages + mmap（不使用 DMA 一致性内存）+ IRON-9 v3 四层共享模型
-- **OLK 6.6 工程规范**：UAPI 标准路径 `include/uapi/linux/airymax/`；共享结构使用 `__aligned(64)`（不使用 packed 属性）；`LSM_ORDER_MUTABLE` 用于 `airy_lsm`；`io_uring_cmd_to_pdu(cmd, pdu_type)` / `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数；`CONFIG_SECURITY_AIRY` default 'n'
+- **OLK 6.6 工程规范**：UAPI 标准路径 `include/uapi/linux/airymax/`；共享结构使用 `__aligned(64)`（不使用 packed 属性）；`LSM_ORDER_MUTABLE` 用于 `airy_lsm`；`io_uring_sqe_cmd(ioucmd->sqe)`（SQE cmd 区偏移 48，徽章前 8 字节小端 LE）/ `io_uring_cmd_done(cmd, ret, res2, issue_flags)` 4 参数；`CONFIG_SECURITY_AIRY` default 'n'
 
 本目录的模块设计以此标准为基线，所有子仓与 Unify Design 模块均需对齐。
 

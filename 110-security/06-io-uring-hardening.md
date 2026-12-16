@@ -201,7 +201,7 @@ opcode 白名单（§3.2 `airy_uring_opcode_check()`）仅校验 `cmd_op` 是否
 |---|---------|---------|------|---------|
 | 1 | 无效 opcode | SQE->opcode 超出 `IORING_OP_URING_CMD` 范围（如伪造 `IORING_OP_OPENAT=18`） | 越权文件访问 | CWE-862（Missing Authorization） |
 | 2 | 越界 cmd_op | `ioucmd->cmd_op` 超出 `AIRY_CMD_*` 枚举范围（如 `cmd_op=0xFFFF`） | 内核函数指针越界跳转 | CWE-129（Improper Validation of Array Index） |
-| 3 | 错误 pdu 长度 | `pdu[32]` 缓冲区越界访问（如 Agent 通过 `ioucmd->cmd` 直接读取 64B） | 内核信息泄露 | CWE-125（Out-of-bounds Read） |
+| 3 | SQE cmd 区越界访问 | 绕过 `io_uring_sqe_cmd()` 直接按错误长度读取 SQE cmd 区（如把 64B 当 80B） | 内核信息泄露 | CWE-125（Out-of-bounds Read） |
 | 4 | 伪造 SQE128 模式 | 未启用 `IORING_SETUP_SQE128` 但提交 128B SQE（设置 `SQE128_FLAG`） | 内核解析 128B 越界读 | CWE-787（Out-of-bounds Write） |
 | 5 | CQE 溢出攻击 | 高频提交 SQE 导致 CQ ring 溢出，覆盖相邻内核内存 | 内核内存损坏 | CWE-120（Buffer Copy without Checking Size） |
 
@@ -217,7 +217,7 @@ opcode 白名单（§3.2 `airy_uring_opcode_check()`）仅校验 `cmd_op` 是否
       return -EINVAL;
   ```
 
-- **pdu 长度校验**：通过 `io_uring_cmd_to_pdu()` 宏安全访问 `pdu[32]`，**禁止直接 `ioucmd->cmd`**（OLK 6.6 中 `struct io_uring_cmd` 无 `cmd` 字段，详见 §4.2）
+- **SQE cmd 区访问校验**：徽章与命令载荷统一经 `io_uring_sqe_cmd(ioucmd->sqe)` 访问 SQE cmd 区（偏移 48，SQE128 下 80 字节），**禁止从内核私有 `pdu[]` 或 `ioucmd->cmd` 读取徽章**；`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`（详见 §4.2）
 - **SQE128 模式校验**：
 
   ```c
@@ -235,7 +235,7 @@ opcode 白名单（§3.2 `airy_uring_opcode_check()`）仅校验 `cmd_op` 是否
  * airy_uring_sqe_validate: 5 阶段 malformed SQE 完整校验
  *   阶段 1: opcode 白名单（复用 airy_uring_opcode_allowed）
  *   阶段 2: cmd_op 范围检查（AIRY_CMD_MIN..AIRY_CMD_MAX）
- *   阶段 3: pdu 长度校验（强制走 io_uring_cmd_to_pdu，禁止 ioucmd->cmd）
+ *   阶段 3: SQE cmd 区访问校验（强制走 io_uring_sqe_cmd，禁止 pdu[]/ioucmd->cmd）
  *   阶段 4: SQE128 模式一致性校验
  *   阶段 5: CQE 溢出预检（CQ ring 余量检查）
  *
@@ -259,15 +259,20 @@ int airy_uring_sqe_validate(struct io_ring_ctx *ctx,
         goto malformed;
     }
 
-    /* ── 阶段 3: pdu 长度校验（强制走安全宏，禁止 ioucmd->cmd 直接访问） ──
-     * io_uring_cmd_to_pdu() 返回 pdu[32] 起始地址；OLK 6.6 中 pdu 固定 32B，
-     * 任何超出 32B 的访问由 BUILD_BUG_ON 在编译期拦截
+    /* ── 阶段 3: SQE cmd 区访问校验（强制走 io_uring_sqe_cmd，禁止 pdu[]） ──
+     * 徽章位于 SQE cmd 区前 8 字节（小端 LE）；ioucmd->sqe 为空即 fail-closed，
+     * 返回 -AIRY_ECAP_BADGE，不得从内核私有 pdu[] 读取
      */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
-    if (!cmd) {
-        pr_warn_ratelimited("airy: SQE pdu access returned NULL (pid=%d)\n",
+    if (!ioucmd->sqe) {
+        pr_warn_ratelimited("airy: SQE missing, badge fail-closed (pid=%d)\n",
                 current->pid);
-        goto malformed;
+        return -AIRY_ECAP_BADGE;
+    }
+    u64 badge = get_unaligned_le64(io_uring_sqe_cmd(ioucmd->sqe));
+    if (!badge) {
+        pr_warn_ratelimited("airy: SQE badge empty (pid=%d)\n",
+                current->pid);
+        return -AIRY_ECAP_BADGE;
     }
 
     /* ── 阶段 4: SQE128 模式一致性校验 ──
@@ -325,10 +330,10 @@ Agent 提交 SQE (IORING_OP_URING_CMD)
         │ 通过
         ▼
 ┌──────────────────────────────────────────┐
-│ 阶段 3: pdu 长度校验                       │
-│  io_uring_cmd_to_pdu() 宏安全访问 pdu[32]  │
-│  禁止直接 ioucmd->cmd                     │
-│  失败 → -EINVAL + airy_security_fault     │
+│ 阶段 3: SQE cmd 区访问校验                 │
+│  io_uring_sqe_cmd(ioucmd->sqe) 读取徽章    │
+│  禁止 pdu[] / ioucmd->cmd，无 sqe 拒签     │
+│  失败 → -AIRY_ECAP_BADGE / -EINVAL        │
 └──────────────────────────────────────────┘
         │ 通过
         ▼
@@ -406,8 +411,9 @@ io_uring_cmd 回调中执行纯 C LSM 双重校验，确保 Capability 与 opcod
 static int airy_uring_cmd_security_check(struct io_uring_cmd *ioucmd,
                                           unsigned int issue_flags)
 {
-    /* OLK 6.6: struct io_uring_cmd 无 cmd 字段，使用 io_uring_cmd_to_pdu() 宏访问 pdu[32] */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    /* OLK 6.6: 徽章经 io_uring_sqe_cmd(ioucmd->sqe) 从 SQE cmd 区读取（偏移 48，前 8 字节 LE） */
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
 
     /* 第一层：opcode 白名单校验 */
     if (!airy_uring_opcode_allowed(IORING_OP_URING_CMD)) {

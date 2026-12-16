@@ -294,7 +294,7 @@ airy_uring_cmd_check()（security/airy/airy_cap_check.c）
 
 > **⚠️ 实现差异标注（v1.0.1 文档对齐 kernel 源码）**：下方代码为**设计示意图**，真实实现（`security/airy/airy_lsm.c` + `airy_cap_check.c`）存在以下差异：
 > 1. **签名**：`airy_uring_cmd_check(struct io_uring_cmd *ioucmd)` 为**单参数**（无 `issue_flags` 参数），由 `airy_lsm.c` 的钩子包装函数 `airy_uring_cmd()` 调用（`LSM_HOOK_INIT(uring_cmd, airy_uring_cmd)`）。
-> 2. **五阶段协议**：真实实现为 5-phase（phase1_ring_frozen → phase2_cap_request → phase3_dsl_degradation → phase4_fastpath_recheck → phase5_slowpath_enforce），Badge 与 perms 从 `ioucmd->pdu[]` 提取（offset 0-7 badge / 8-9 perms），非 `cmd->hdr` 结构。
+> 2. **五阶段协议**：真实实现为 5-phase（phase1_ring_frozen → phase2_cap_request → phase3_dsl_degradation → phase4_fastpath_recheck → phase5_slowpath_enforce），Badge 从 SQE cmd 区前 8 字节提取（`get_unaligned_le64(io_uring_sqe_cmd(ioucmd->sqe))`，偏移 48，小端 LE），不从内核私有 `pdu[]` 读取；`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`，`airy_cap_badge_ok()` 施加空槽零标签门。
 > 3. **Fault 上报**：失败路径调用 `airy_security_fault()` → `atomic_notifier_call_chain(&airy_die_chain)`（**die 链通知 Macro-Supervisor** 采取隔离/冻结动作），非下方描述的"直接冻结 ring + 发送 SIGKILL"。
 > 4. 下文 `airy_ring_state` / `airy_fault_enforce()` / `airy_handle_badge_failure()` 等为设计占位，真实实现以 `airy_cap_check.c` 为准。
 
@@ -363,10 +363,12 @@ struct airy_ring_state {
  */
 static int airy_uring_cmd_check(struct io_uring_cmd *ioucmd)
 {
-    /* OLK 6.6: struct io_uring_cmd 无 cmd 字段，使用 io_uring_cmd_to_pdu() 宏访问 pdu[32]
+    /* OLK 6.6: 徽章经 io_uring_sqe_cmd(ioucmd->sqe) 从 SQE cmd 区读取
+     * （偏移 48，前 8 字节 LE）；ioucmd->sqe 为空时 fail-closed 返回 -AIRY_ECAP_BADGE
      * uring_cmd LSM 钩子在 OLK 6.6 中是单参数（issue_flags 从 ioucmd->flags 获取）
      */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
     struct airy_ring_state *ring = cmd->ring_state;
     int fastpath_ret;
     u16 opcode;
@@ -780,7 +782,8 @@ static int airy_uring_opcode_check(struct io_uring_cmd *ioucmd)
  */
 static int airy_uring_buffer_register_check(struct io_uring_cmd *ioucmd)
 {
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
     struct airy_task_sec *sec = current->security + airy_blob_sizes.lbs_task;
     void __user *addr = (void __user *)cmd->addr;
     unsigned long size = cmd->size;

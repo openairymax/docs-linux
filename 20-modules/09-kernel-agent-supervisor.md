@@ -206,8 +206,9 @@ static int __init airy_superv_init(void)
  */
 static int airy_uring_cmd_check(struct io_uring_cmd *ioucmd)
 {
-    /* OLK 6.6: struct io_uring_cmd 无 cmd 字段，使用 io_uring_cmd_to_pdu() 宏访问 pdu[32] */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    /* OLK 6.6: 徽章经 io_uring_sqe_cmd(ioucmd->sqe) 从 SQE cmd 区读取（偏移 48，前 8 字节 LE） */
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
     int fastpath_ret;
 
     /* v1.0.1: fastpath C-S9 已在 io_uring 数据面完成 Badge 校验

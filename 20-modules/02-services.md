@@ -442,7 +442,7 @@ services 层的 12 daemon 通过 `IORING_OP_URING_CMD` 提交 IPC 消息时，fa
 
 services 层 io\_uring IPC 实现严格遵循 OLK 6.6 工程规范：
 
-- **`io_uring_cmd_to_pdu(cmd, pdu_type)`**：访问 `struct io_uring_cmd` 的 `pdu[32]` 内联数据区的安全宏，fastpath 路径仅依赖前 32 字节时使用
+- **`io_uring_sqe_cmd(ioucmd->sqe)`**：访问 SQE cmd 区（偏移 48，SQE128 下 80 字节）；capability badge 取前 8 字节小端 LE，`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`，禁止从私有 `pdu[]` 取徽章
 - **`io_uring_cmd_done(cmd, ret, res2, issue_flags)`**：4 参数完成接口，`issue_flags` 必须使用核心 io\_uring 代码传入的 mask（如 `IO_URING_F_NONBLOCK` / `IO_URING_F_IOWQ`），禁止硬编码
 - **`security_uring_cmd` LSM 钩子**：单参数 `struct io_uring_cmd *ioucmd`，由 `airy_lsm` 在 `LSM_ORDER_MUTABLE`（默认值，非 `LSM_ORDER_FIRST`）下注册，仅在 fastpath C-S9 失败时被调用
 - **SQE128 模式**（`IORING_SETUP_SQE128`）：`cmd` 字段从标准 16 字节扩展至 80 字节（16→80），承载 `airy_ipc_cmd` 结构体（≤ 80 字节，`BUILD_BUG_ON(sizeof(struct airy_ipc_cmd) > 80)` 编译期校验）

@@ -420,12 +420,14 @@ static int airy_uring_cmd(struct io_uring_cmd *ioucmd, unsigned int issue_flags)
 {
     /* OLK 6.6 + SQE128 模式（IORING_SETUP_SQE128，D-7 修复，详见 §5.7）:
      * - 标准 SQE 的 cmd 字段为 16 字节（__u8 cmd[16]），不足以承载 airy_ipc_cmd
-     * - SQE128 模式下 SQE 为 128 字节（64B 标准 + 64B 扩展），cmd 扩展至 80 字节
-     * - struct io_uring_cmd 的 pdu[32] 仅内联存储 cmd 的前 32 字节副本
-     * - 完整 80 字节 cmd 数据通过 ioucmd->sqe->cmd 访问原始 SQE 区域
+     * - SQE128 模式下 SQE 为 128 字节（64B 标准 + 64B 扩展），cmd 区可用 80 字节
+     * - capability badge 与命令载荷统一经 io_uring_sqe_cmd(ioucmd->sqe) 读取
+     *   （偏移 48；前 8 字节 LE 为 badge），不得从内核私有 pdu[] 取徽章
+     * - ioucmd->sqe 为空时 fail-closed 返回 -AIRY_ECAP_BADGE
      * - airy_ipc_cmd 必须保证 sizeof <= 80（BUILD_BUG_ON 校验）
      */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
     int ret;
 
     /* Phase 1: 完整校验链 C-S0~C-S11（锁内，~68ns） */
@@ -734,10 +736,10 @@ SLOW_SEND 路径（跨 CPU 或 kfifo 满或接收方阻塞）:
 
 **OLK 6.6 内核侧访问**：
 
-- `struct io_uring_cmd` 的 `pdu[32]` 是 32 字节内联数据区，仅存储 `cmd` 的前 32 字节副本（OLK 6.6 标准 `include/linux/io_uring.h`）。
-- `io_uring_cmd_to_pdu()` 宏用于快速访问前 32 字节，fastpath 路径仅依赖前 32 字节时使用。
-- 完整的 80 字节 `cmd` 数据需通过 `ioucmd->sqe->cmd` 访问原始 SQE 区域（含扩展 64 字节）。
-- `airy_ipc_cmd` ≤ 32 字节的字段（如 `hdr` 指针 + `payload` 指针 + `payload_len`）走 `io_uring_cmd_to_pdu()` fastpath；> 32 字节的扩展字段（如 `dst_task` + `ring_id` + 路由元数据）走 `ioucmd->sqe->cmd` 访问路径。
+- SQE128 模式下 SQE 为 128 字节，SQE cmd 区经 `io_uring_sqe_cmd(ioucmd->sqe)` 访问（偏移 48，可用 80 字节）。
+- capability badge 位于该 cmd 区前 8 字节（小端 LE），由 `get_unaligned_le64(io_uring_sqe_cmd(ioucmd->sqe))` 读取；`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`。
+- 内核不得从 `struct io_uring_cmd` 的私有 `pdu[]` 读取徽章：用户态只能填写 SQE cmd 区，二者错位会导致 548 鉴权链无法从用户态携带徽章。
+- `airy_cap_badge_ok()` 对空槽施加零标签门（`ok_tag &= airy_ct_nz32(randtag)`），空槽 epoch=1、tag=0 不匹配任何徽章。
 
 **`airy_ipc_cmd` 结构体布局约束**（≤ 80 字节）：
 
@@ -756,8 +758,8 @@ BUILD_BUG_ON(sizeof(struct airy_ipc_cmd) > 80);
 
 **与 fastpath 的协作**：
 
-- `airy_uring_cmd()` 入口通过 `io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd)` 获取前 32 字节内联副本（覆盖 `hdr` / `payload` / `payload_len` / `dst_task`），fastpath 校验与投递仅需这 4 个字段。
-- 扩展字段（`ring_id` / `reserved` / 未来扩展）通过 `ioucmd->sqe->cmd` 访问，slowpath 或审计路径使用。
+- `airy_uring_cmd()` 入口经 `io_uring_sqe_cmd(ioucmd->sqe)` 获取 SQE cmd 区（覆盖 `hdr` / `payload` / `payload_len` / `dst_task` 以及扩展字段 `ring_id` / `reserved`），`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`。
+- 徽章读取固定为 cmd 区前 8 字节（小端 LE，`get_unaligned_le64()`），由 `airy_cap_badge_ok()` 叠加空槽零标签门完成 C-S9 校验。
 
 **对齐说明**：
 

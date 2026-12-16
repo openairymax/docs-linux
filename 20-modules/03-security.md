@@ -567,16 +567,18 @@ int security_uring_cmd(struct io_uring_cmd *ioucmd);
 
 `airy_lsm`（CONFIG\_SECURITY\_AIRY，default 'n'）通过 `LSM_ORDER_MUTABLE` + `CONFIG_LSM` 控制注册该钩子，叠加 Badge 审计 + sec_d 限流检查 + Wasm_load 校验。**airy_lsm 必须使用 `LSM_ORDER_MUTABLE`，不得使用早期启动排序**——OLK 6.6 注释明确早期启动排序仅用于 capabilities（早期启动阶段）。
 
-#### 4.11.2 `io_uring_cmd_to_pdu()` 安全宏
+#### 4.11.2 `io_uring_sqe_cmd()` SQE cmd 区访问
 
-OLK 6.6 标准宏 `io_uring_cmd_to_pdu(cmd, pdu_type)` 用于安全访问 `struct io_uring_cmd` 的 `pdu[32]` 字段（仅内联存储 cmd 的前 32 字节副本）。完整 80 字节 cmd 数据需通过 `ioucmd->sqe->cmd` 访问原始 SQE 区域。
+OLK 6.6 标准内联 `io_uring_sqe_cmd(ioucmd->sqe)` 用于访问 SQE cmd 区（偏移 48，`IORING_SETUP_SQE128` 下可用 80 字节）。capability badge 取该区前 8 字节（小端 LE）；`ioucmd->sqe` 为空时 fail-closed 返回 `-AIRY_ECAP_BADGE`，禁止从 `struct io_uring_cmd` 的私有 `pdu[]` 读取徽章。`airy_cap_badge_ok()` 对空槽施加零标签门。
 
 ```c
-/* OLK 6.6 标准 PDU 访问宏——airy_lsm uring_cmd 钩子内使用 */
+/* OLK 6.6 SQE cmd 区访问——airy_lsm uring_cmd 钩子内使用 */
 static int airy_uring_cmd_security(struct io_uring_cmd *ioucmd)
 {
-    /* pdu[32] 仅承载前 32 字节副本——仅校验元信息 */
-    struct airy_ipc_cmd *cmd = io_uring_cmd_to_pdu(ioucmd, struct airy_ipc_cmd);
+    /* 徽章与命令载荷经 SQE cmd 区读取（偏移 48，前 8 字节 LE 为 badge） */
+    u64 badge = get_unaligned_le64(io_uring_sqe_cmd(ioucmd->sqe));
+    struct airy_ipc_cmd *cmd =
+        (struct airy_ipc_cmd *)io_uring_sqe_cmd(ioucmd->sqe);
 
     /* Malformed SQE 防护 */
     if (airy_uring_sqe_validate(ioucmd->sqe) < 0)
@@ -947,7 +949,7 @@ AirymaxOS 用户态 **12 daemon**（daemon 命名后缀统一为 `_d`，**无例
 - Linux 6.6 `include/linux/lsm_hooks.h`（LSM 钩子声明，含单参数 `security_uring_cmd`）
 - Linux 6.6 `include/linux/lsm_hook_defs.h`（250 钩子定义）
 - Linux 6.6 `security/selinux/hooks.c`（纯 C LSM 注册参考：`DEFINE_LSM` + `security_add_hooks`）
-- Linux 6.6 `include/uapi/linux/io_uring.h`（`io_uring_cmd_to_pdu()` 安全宏 + `io_uring_cmd_done()` 4 参数 + `IORING_SETUP_SQE128`）
+- Linux 6.6 `include/uapi/linux/io_uring.h`（`io_uring_sqe_cmd()` 访问 SQE cmd 区 + `io_uring_cmd_done()` 4 参数 + `IORING_SETUP_SQE128`）
 - Linux 6.6 `Documentation/admin-guide/lockdown.rst`（Lockdown）
 - Linux 6.6 纯 C LSM（`LSM_HOOK_INIT` + `security_hook_list` + `DEFINE_LSM`）+ CBMC 形式化验证文档
 - CCC（Confidential Computing Consortium）白皮书
