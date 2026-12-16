@@ -369,9 +369,9 @@ WantedBy=agentrt.target
 |--------|----------------|
 | gateway_d | `/var/lib/agentrt/gateway` |
 | sched_d | `/var/lib/agentrt/sched` |
-| vfs_d | `/var/lib/agentrt/vfs` `/var/lib/agentrt/agents` |
+| vfs_d | `/var/lib/agentrt/vfs` `/var/lib/airy/agents` |
 | net_d | `/var/lib/agentrt/net` |
-| mem_d | `/var/lib/agentrt/memory` `/var/lib/agentrt/agents` |
+| mem_d | `/var/lib/agentrt/memory` `/var/lib/airy/agents` |
 | cogn_d | `/var/lib/agentrt/cogn` |
 | sec_d | `/etc/agentrt/keys` `/var/log/agentrt` `/var/lib/agentrt/security` |
 | audit_d | `/var/lib/agentrt/monitor` `/var/lib/agentrt/incidents` `/var/lib/agentrt/backup` `/var/lib/agentrt/alerts` |

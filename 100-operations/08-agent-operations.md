@@ -97,7 +97,7 @@ Agent 创建流程：
 1. **请求**：用户/其他 Agent 通过 `airyctl agent create` 或 RPC 发起创建请求。
 2. **校验**：macro_d 校验请求参数（名称、模板、预算等）。
 3. **分配 ID**：macro_d 分配全局唯一 Agent ID。
-4. **初始化元数据**：写入 `/var/lib/agentrt/agents/<id>/meta.json`。
+4. **初始化元数据**：写入 `/var/lib/airy/agents/<id>/meta.json`。
 5. **加载模板**：config_d 加载 Agent 模板配置。
 6. **分配资源**：sched_d 分配调度参数，mem_d 分配记忆空间。
 7. **安全配置**：sec_d 应用能力集与访问控制。
@@ -152,7 +152,7 @@ Agent 终止流程：
 3. **强制停止**：超时后发送 SIGKILL。
 4. **状态持久化**：mem_d 将 L1/L2 数据写入 L3（如配置允许）。
 5. **资源释放**：sched_d 移除调度，mem_d 释放记忆，A-IPC 关闭 IPC。
-6. **元数据归档**：meta.json 移动到 `/var/lib/agentrt/agents.archive/`。
+6. **元数据归档**：meta.json 移动到 `/var/lib/airy/agents.archive/`。
 7. **审计记录**：audit_d 记录终止事件，保留 90 天。
 
 终止是不可逆操作。如需保留 Agent 以备重启，使用 `stop` 而非 `terminate`。
@@ -511,7 +511,7 @@ airyctl agent upgrade rollback <id>
 airyctl agent upgrade rollback <id> --version v2.0.5
 ```
 
-回滚保留最近 3 个版本的配置与代码，存储在 `/var/lib/agentrt/agents/<id>/versions/`。
+回滚保留最近 3 个版本的配置与代码，存储在 `/var/lib/airy/agents/<id>/versions/`。
 
 ---
 
