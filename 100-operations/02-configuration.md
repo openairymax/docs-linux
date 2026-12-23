@@ -169,6 +169,8 @@ fs.inotify.max_user_watches = 524288
 
 **OS-OPS-127**：`/etc/agentrt/agentrt.conf` 是全局配置，仅包含所有 daemon 共享的参数（日志等级、IPC 基础端口、运行模式）；daemon 专属参数必须放在各自的 `<daemon>.conf` 中。
 
+0.0.5 的 `airymaxos-system` 包实际交付 `agentrt.conf`、`logger.conf`、`macro-superv.conf`、`devstation.conf`、`charset.conf` 与 `airy_ipc.conf` 六份 `%config(noreplace)` 配置，其余 daemon 配置随对应载荷包交付；六份配置权限统一 `0640` 并由 `airymaxos-config-check` 校验。
+
 ### 4.2 配置文件格式
 
 配置文件采用 INI 格式（键值对 + 分组），与 systemd unit 风格一致：
@@ -199,7 +201,7 @@ capability = CAP_NET_BIND_SERVICE
 tls_required = true
 ```
 
-**OS-OPS-107**：所有 `/etc/agentrt/*.conf` 必须设置权限 `0640`，属主 `root:agentrt`，禁止 world-readable（E-1 安全内生；配置可能含密钥引用）。
+**OS-OPS-107**：所有 `/etc/agentrt/*.conf` 必须设置权限 `0640`，属主 `root:airy`（兼容历史 `root:agentrt`），禁止 world-readable（E-1 安全内生；配置可能含密钥引用）。
 
 **OS-OPS-122**：配置文件中的密钥必须以引用形式（`tls_key_file = /etc/agentrt/keys/gateway.key`），禁止在配置文件中直接存储明文密钥；密钥文件独立管理且权限 `0600`。
 
@@ -369,7 +371,7 @@ flowchart TD
 
 **OS-OPS-115**：配置验证失败的告警必须路由到 `audit_d` + Alertmanager，且告警消息中包含失败的具体规则编号（如 `OS-OPS-131 violated: header_size=256`），便于追溯（E-6 错误可追溯）。
 
-**OS-OPS-134**：`airymaxos-config-check` 自身必须有单元测试覆盖，测试用例位于 `80-testing/` 下，覆盖率门槛 ≥ 90%（E-8 可测试性）。
+**OS-OPS-134**：`airymaxos-config-check` 自身必须有单元测试覆盖，测试用例位于 `system/tests/services/`（`test_configcheck_checks.py` 与 `test_configcheck_cli.py`），覆盖率门槛 ≥ 90%（E-8 可测试性）。
 
 ### 8.3 配置变更生命周期状态机
 
@@ -989,6 +991,7 @@ int config_layer_merge(const struct config_layer *layers,
  */
 #define CONFIG_OK                  0     /* 校验通过 */
 #define CONFIG_WARN                1     /* 警告（不阻断，但告警） */
+#define CONFIG_FAIL              (-1)    /* 校验失败（阻断启动并告警） */
 #define CONFIG_E_SCHEMA         (-301)   /* 配置项不在 schema 中（CONFIG_E_SCHEMA） */
 #define CONFIG_E_TYPE           (-302)   /* 值类型不匹配（如期望 int 实际 string，CONFIG_E_TYPE） */
 #define CONFIG_E_RANGE          (-303)   /* 值超出合法范围（如 vm.max_map_count < 262144，CONFIG_E_RANGE） */
