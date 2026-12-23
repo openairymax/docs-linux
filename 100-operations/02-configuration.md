@@ -62,8 +62,8 @@ agent-linux 关心的 sysctl 参数按子系统分组：
 
 | 子系统 | 参数 | 默认值 | 说明 |
 |--------|------|--------|------|
-| 调度 | `kernel.sched_latency_ns` | 6000000 | 调度延迟，影响 MicroCoreRT 调度类 |
 | 调度 | `kernel.sched_rt_runtime_us` | 950000 | RT 调度运行时配额 |
+| IPC | `kernel.shmmax` | 68719476736 | 共享内存段上限 |
 | 内存 | `vm.swappiness` | 10 | 交换倾向（Agent 工作负载偏低） |
 | 内存 | `vm.overcommit_memory` | 1 | 内存超分策略 |
 | 内存 | `vm.max_map_count` | 262144 | 最大映射数（LLM 模型加载需要） |
@@ -104,14 +104,16 @@ agent-linux 关心的 sysctl 参数按子系统分组：
 
 | 文件 | 范围 | 优先级 |
 |------|------|--------|
-| `00-system-default.conf` | 系统默认（airymaxos-system 包提供） | 最低 |
-| `50-kernel-tuning.conf` | 内核调优（airymaxos-kernel 包提供） | 中 |
-| `99-airymaxos-microcorert.conf` | MicroCoreRT 专属（OS-OPS-138） | 高 |
+| `00-system-default.conf` | 系统默认层位（airymaxos-system 包提供，当前不预置键） | 最低 |
+| `50-kernel-tuning.conf` | 崩溃取证与看门狗（airymaxos-system 包提供） | 中 |
+| `99-airymaxos-microcorert.conf` | MicroCoreRT 专属（OS-OPS-138，airymaxos-system 包提供） | 高 |
 | `99-local.conf` | 本地覆盖（管理员手动） | 最高 |
 
 **OS-OPS-124**：sysctl 文件命名必须遵循 `NN-name.conf` 格式（NN 为两位数字），数字越小优先级越低；同参数后加载覆盖先加载，`99-local.conf` 拥有最高覆盖权。
 
 **OS-OPS-125**：禁止在多个文件中重复声明同一 sysctl 参数；重复声明视为配置漂移，由 `airymaxos-config-check` 检测并告警（E-2 可观测性）。
+
+三个包交付文件统一由非 install-only 的 `airymaxos-system` 携带：`airymaxos-kernel` 是 install-only 包，多内核版本并行安装时同一路径会被多个版本共同拥有，旧版本卸载会误删或覆盖管理员配置。因此跨内核版本共享的 `/etc/sysctl.d/` 不归内核包，内核只负责提供被这些参数约束的代码。
 
 ### 3.2 sysctl 配置文件示例
 
@@ -119,11 +121,12 @@ agent-linux 关心的 sysctl 参数按子系统分组：
 # /etc/sysctl.d/99-airymaxos-microcorert.conf
 # agent-linux（AirymaxOS）MicroCoreRT 内核运行时参数
 # 理论根基: Linux 6.6 内核基线 + MicroCoreRT 契约
-# 维护: airymaxos-kernel 包，禁止手动覆盖
+# 维护: airymaxos-system 包，禁止手动覆盖
+# 本地调整写入 /etc/sysctl.d/99-local.conf
 
 # --- 调度类（MicroCoreRT 调度器约束）---
-kernel.sched_latency_ns = 6000000
-kernel.sched_min_granularity_ns = 750000
+# 6.6 EEVDF 已移除 sched_latency_ns/sched_min_granularity_ns，
+# 基础时间片由 sched_base_slice 承担；这里只保留 RT 运行时配额。
 kernel.sched_rt_runtime_us = 950000
 
 # --- 内存管理（多代 LRU + Agent 工作负载）---
@@ -146,7 +149,9 @@ fs.file-max = 1048576
 fs.inotify.max_user_watches = 524288
 ```
 
-**OS-OPS-105**：`/etc/sysctl.d/99-airymaxos-microcorert.conf` 由 `airymaxos-kernel` 包以 `%config(noreplace)` 安装，dnf 升级时本地修改保留，但 `airymaxos-config-check` 会检测本地与包默认值的差异并告警（C-2 增量演化）。
+**OS-OPS-105**：`/etc/sysctl.d/00-system-default.conf`、`50-kernel-tuning.conf`、`99-airymaxos-microcorert.conf` 由 `airymaxos-system` 包以 `%config(noreplace)` 安装，dnf 升级时本地修改保留，但 `airymaxos-config-check` 会检测本地与包默认值的差异并告警（C-2 增量演化）。
+
+`50-kernel-tuning.conf` 承载崩溃取证与看门狗参数（`kernel.panic=10`、`kernel.sysrq=1`、`kernel.hardlockup_panic=1`、`kernel.softlockup_panic=1`、`kernel.nmi_watchdog=1`），取值与契约见 [启动诊断手册](11-boot-diagnostics.md) §7；不放在 99 文件是为了让 MicroCoreRT 参数与管理员的 `99-local.conf` 保持更高覆盖权。
 
 ### 3.3 sysctl 应用时机
 
@@ -701,9 +706,9 @@ struct config_schema {
  * 对齐 agent-linux OS-OPS-138 / OS-OPS-124
  */
 struct sysctl_entry {
-    const char *key;              /* @field: sysctl 键名（如 "kernel.sched_latency_ns"） */
+    const char *key;              /* @field: sysctl 键名（如 "kernel.sched_rt_runtime_us"） */
     const char *value;            /* @field: 当前值（字符串形式） */
-    const char *default_value;    /* @field: 包默认值（来自 airymaxos-kernel 包） */
+    const char *default_value;    /* @field: 包默认值（来自 airymaxos-system 包） */
     int64_t     min_value;        /* @field: 合法最小值 */
     int64_t     max_value;        /* @field: 合法最大值 */
     const char *source_file;      /* @field: 来源文件（如 "/etc/sysctl.d/99-airymaxos-microcorert.conf"） */
@@ -1006,9 +1011,7 @@ int config_layer_merge(const struct config_layer *layers,
  * 对齐 §2.2 关键 sysctl 参数清单
  */
 
-/* --- 调度子系统（MicroCoreRT 调度类约束）--- */
-#define SYSCTL_SCHED_LATENCY_NS      "kernel.sched_latency_ns"
-#define SYSCTL_SCHED_MIN_GRAN_NS     "kernel.sched_min_granularity_ns"
+/* --- 调度子系统（MicroCoreRT 调度类约束；6.6 EEVDF 无延迟/粒度键）--- */
 #define SYSCTL_SCHED_RT_RUNTIME_US  "kernel.sched_rt_runtime_us"
 
 /* --- 内存子系统（多代 LRU + Agent 工作负载）--- */

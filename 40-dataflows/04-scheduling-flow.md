@@ -196,7 +196,6 @@ static struct task_struct *eevdf_pick_next_task(struct rq *rq) {
 # 查看 EEVDF 调度参数
 cat /proc/sys/kernel/sched_base_slice        # 基础时间片（默认 3ms）
 cat /proc/sys/kernel/sched_wakeup_granularity_ns # 唤醒粒度（默认 1ms）
-cat /proc/sys/kernel/sched_latency_ns           # 调度延迟（默认 6ms）
 
 # 调整基础时间片（影响吞吐 vs 延迟权衡）
 echo 500000 > /proc/sys/kernel/sched_base_slice  # 0.5ms
@@ -834,7 +833,6 @@ cat /sys/fs/cgroup/agentrt/sched.state /sys/fs/cgroup/agentrt/sched.ops
 |---|---|---|---|
 | `sched_base_slice` | `/proc/sys/kernel/` | 3ms | EEVDF 基础时间片（调优示例 0.5ms；原文档 `sched_base_slice_ns` 为虚构名，已修正为 Linux 6.6 实际 sysctl） |
 | `sched_wakeup_granularity_ns` | `/proc/sys/kernel/` | 1ms | EEVDF 唤醒粒度 |
-| `sched_latency_ns` | `/proc/sys/kernel/` | 6ms | EEVDF 调度延迟 |
 | `agent_priority_threshold` | `/sys/fs/cgroup/agentrt/sched/` | 100 | sched_tac 实时优先级阈值 |
 | `agent_default_timeslice` | `/sys/fs/cgroup/agentrt/sched/` | 100ms | sched_tac 默认时间片 |
 | `max_queue_depth` | `/sys/fs/cgroup/agentrt/sched/` | 1024 | sched_tac 队列深度 |
