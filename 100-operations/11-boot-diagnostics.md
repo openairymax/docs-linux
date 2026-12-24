@@ -304,11 +304,13 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 | 服务当前运行 | `systemctl is-active kdump` | `active` |
 | 崩溃内核已加载 | `cat /sys/kernel/kexec_crash_loaded` | `1` |
 | 落盘路径 | `grep -E '^(path|core_collector)' /etc/kdump.conf` | `path /var/crash`、`makedumpfile -l --message-level 1 -d 31` |
-| 崩溃后重启 | `sysctl -n kernel.panic` | 非 0（镜像取 10） |
+| 崩溃后重启 | `sysctl -n kernel.panic` | 非 0（0.0.5-21 起镜像固化 10；0.0.5-20 实测 0，见下） |
 | 磁盘余量 | `df -h /var/crash` | 剩余 ≥ RAM 的 25% |
 
 `kernel.panic=0` 时崩溃内核会停在 kdump shell 等人，远程触发等于把机器
-留在不可用状态；这一项为 0 时先改 `sysctl.d`，再谈取证。
+留在不可用状态；这一项为 0 时先改 `sysctl.d`，再谈取证。0.0.5-20 现场
+取证时可在触发前执行 `sysctl -w kernel.panic=10`（不持久化，重启恢复 0），
+0.0.5-21 起由镜像配置固化。
 
 ### 7.2 受控崩溃流程
 
@@ -318,7 +320,9 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 2. 落盘：`sync; journalctl --sync`，避免重启丢掉崩溃前的最后一段日志；但
    0.0.5-20 重启后旧 journal 会被清理（见 §7.6），需跨重启保留时必须在触发
    前从外部导出。
-3. 确认 `/proc/sys/kernel/sysrq` 非 0（镜像为 `1`）。
+3. 确认 `/proc/sys/kernel/sysrq` 非 0（0.0.5-21 起镜像固化为 `1`；
+   0.0.5-20 实测为 `16`，写入 `/proc/sysrq-trigger` 以 `check_mask=false`
+   处理，不受掩码限制）。
 4. 触发：`echo c > /proc/sysrq-trigger`。
 5. 机器按 `kernel.panic=10` 在 10 秒后自动重启；**uptime 归零、全部会话中断**，
    必须在没有其它长时任务的窗口执行。
