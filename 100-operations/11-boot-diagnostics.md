@@ -368,6 +368,9 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 - `coredumpctl list` 依赖 journal 索引，只能列出本次启动产生的 core；
   历史 core 文件仍在 `/var/lib/systemd/coredump/`（`core.<comm>.*.lz4`），
   可直接用 `lz4 -dc` 解压后 `eu-stack --core=<file> -e <可执行文件>` 解析。
+  镜像的 `systemd-coredump` 未编译 elfutils（日志
+  `elfutils disabled, parsing ELF objects not supported`），
+  `coredumpctl info` 不输出调用栈，必须用 `eu-stack` 直接解析文件。
 - 需保留崩溃前 journal 时，必须在触发前从外部执行
   `journalctl --no-pager > <外部文件>`；仅 `journalctl --sync` 不足以跨
   重启保留。
