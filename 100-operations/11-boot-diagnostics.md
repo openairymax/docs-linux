@@ -315,7 +315,9 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 受控崩溃只用于验证取证链本身，不用来复现随机故障：
 
 1. 记录现场：`uptime`、`uname -r`、`cat /etc/airymaxos-build`、`cat /proc/cmdline`。
-2. 落盘：`sync; journalctl --sync`，避免重启丢掉崩溃前的最后一段日志。
+2. 落盘：`sync; journalctl --sync`，避免重启丢掉崩溃前的最后一段日志；但
+   0.0.5-20 重启后旧 journal 会被清理（见 §7.6），需跨重启保留时必须在触发
+   前从外部导出。
 3. 确认 `/proc/sys/kernel/sysrq` 非 0（镜像为 `1`）。
 4. 触发：`echo c > /proc/sysrq-trigger`。
 5. 机器按 `kernel.panic=10` 在 10 秒后自动重启；**uptime 归零、全部会话中断**，
@@ -349,6 +351,24 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 `crashkernel=` 只负责给崩溃内核留内存，不改变被取证内核的行为；
 `panic=`、`hardlockup_panic=`、`softlockup_panic=` 决定「什么算 panic、
 多久重启」。四者成组修改，改完必须重新走第 7.1 节核对一次。
+
+### 7.6 重启后的日志与转储边界
+
+镜像 `0.0.5-20` 所带 `systemd-255-61.oe2403sp3` 的 `journal_file_dispose()`
+在打开不洁 journal 后判断单调时钟是否小于 600 s：早启动时遍历
+`/var/log/journal`，删除所有 `.journal`（当前 `system.journal` 除外）与
+所有 `.journal~`。因此 panic／断电重启后：
+
+- 上一启动周期的 system / user / 归档 journal 均不可检索，仅保留本次启动
+  新建文件；`/var/log/wtmp` 不受影响。
+- `coredumpctl list` 依赖 journal 索引，只能列出本次启动产生的 core；
+  历史 core 文件仍在 `/var/lib/systemd/coredump/`（`core.<comm>.*.lz4`），
+  可直接用 `lz4 -dc` 解压后 `eu-stack --core=<file> -e <可执行文件>` 解析。
+- 需保留崩溃前 journal 时，必须在触发前从外部执行
+  `journalctl --no-pager > <外部文件>`；仅 `journalctl --sync` 不足以跨
+  重启保留。
+- 下一版本计划移除或升级该厂商补丁，或提供独立于 journald 的持久日志
+  镜像；在上述变更落地前按本节执行现场取证。
 
 ---
 
