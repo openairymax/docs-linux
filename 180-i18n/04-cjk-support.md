@@ -322,6 +322,22 @@ airymaxos-fonts-cjk-common-1.0.1-1.noarch.rpm    # 通用 CJK（共享字形）
 > 285H 现场 `fc-match monospace` 已解析到 `NotoSansCJK-Regular.ttc`
 > （family `Noto Sans Mono CJK SC`），桌面测试
 > `test_monospace_alias_prefers_noto_cjk` 守住该规则。
+>
+> **正文族与字号对齐（2026-12-25）**：`org.mate.interface` 的 schema
+> 默认是 `Sans 10`，fontconfig 解析成 DejaVu Sans，汉字逐字回退到 CJK
+> 字体；同一桌面上 GTK 窗口比 UKUI 的 Qt 窗口（`org.ukui.style`
+> `system-font=Noto Sans CJK SC`、`system-font-size=11`）小一号，且西文
+> 与汉字分属两套字宽与行高度量。0.0.5 在
+> `99-airymaxos-default.gschema.override` 里把 GTK 的 `font-name` 与
+> `document-font-name` 都钉成 `Noto Sans CJK SC 11`，并把
+> `org.ukui.style` 的字体族与字号显式写入同一份 override；同时随
+> `airymaxos-release` 安装
+> `/etc/fonts/conf.d/65-airymaxos-sans.conf`，把
+> `Noto Sans CJK SC` prepend 到 `sans-serif` 族，使浏览器与显式写通用
+> 族名的控件也落到同一套度量。285H 上以临时 fontconfig 配置实测
+> `sans-serif` 与 `Sans` 均解析为该族（此前为 DejaVu Sans），桌面测试
+> `test_sans_alias_prefers_noto_cjk` 与
+> `test_schema_override_minimal` 守住字体声明。
 
 ### 3.2 fontconfig 配置
 

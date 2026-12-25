@@ -200,6 +200,7 @@ airymaxos-system (x86_64/aarch64)
 /usr/share/backgrounds/airymaxos/*.jpg
 /usr/share/ukui-background-properties/airymaxos-default.xml
 /usr/share/glib-2.0/schemas/99-airymaxos-default.gschema.override
+/etc/fonts/conf.d/{65-airymaxos-sans,66-airymaxos-monospace}.conf
 /usr/lib/kbd/consolefonts/ter-132n.psf.gz
 
 /usr/sbin/{config_d,logger_d,macro_d}    # airymaxos-system 交付的 3 个 daemon
