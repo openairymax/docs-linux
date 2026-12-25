@@ -74,6 +74,14 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 名字会被拆成多个参数，运行期查不到序号，现场只剩一行 `FAILED`。阶段名的
 显示宽度按 CJK 记 2 列，与代号列一起由 `units_lint` 校验。
 
+顺序不只是台账约定，生产单元也必须把它变成 systemd 的启动顺序：阶段 1–7
+逐段用 `After=`/`Before=` 串成链，桌面就绪单元排在桌面 RT 共存之后，自检
+与取证单元再排到桌面就绪之后（minimal 剖面没有桌面就绪，`After=` 对不在
+事务里的单元不生效，自检仍紧随阶段 7）。否则九段服务并发上报，控制台会
+出现 `[4/9]` 先于 `[1/9]`、自检 `[9/9]` 抢在登录就绪之前的结果，日志
+顺序与阶段台账互相矛盾。串行化只约束这九个秒级探针的先后，不影响桌面、
+网络等服务的并行启动。
+
 ### 2.2 一行怎么读
 
 ```text
@@ -114,6 +122,13 @@ console 侧只出 ASCII 代号，journal 侧出中文阶段名：
 通道归属由 `con.sh` 统一判定：命令行末位是 `tty0` 时 `/dev/console` 不指向
 串口，只写 `/dev/console` 会让串口现场一条阶段行都读不到；串口优先、
 `/dev/console` 次之，两者同源时只写一份。
+
+服务单元的 stdout 默认进 journal，与 `logger -t airymax-boot` 的中文行叠加
+会让同一阶段在 journal 出现两遍（`stage_run.sh` 的 ASCII 行与
+`airymax-boot` 的中文行）。systemd 为连到 journal 的服务设置
+`JOURNAL_STREAM`，`ui.sh` 据此把 ASCII 行只写 console/串口，journal 只保留
+中文行；logger 缺席或失败时 ASCII 行回落到 stdout，证据不丢失。因此
+`AC-B1` 的「每个阶段恰好一条结论行」在两条通道上同时成立。
 
 ### 2.4 一次开机一条
 
