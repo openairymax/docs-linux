@@ -786,7 +786,7 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 
 | 落点 | 内容 | 生命周期 |
 |------|------|----------|
-| 串口 / `tty0` | `AIRYMAX-*` 标记（`INSTALL`、`DISK-OK`、`BOOT-SET`、`GRUB`、`EFI-SKIP/FAIL`、`DESKTOP-READY/FAIL`） | 验收即时捕获 |
+| 串口 / `tty0` | `AIRYMAX-*` 标记（`INSTALL`、`DISK-OK`、`BOOT-SET`、`GRUB`、`EFI-SKIP/FAIL`、`DESKTOP-READY/FAIL`）；安装失败时 `%onerror` 另把 `storage`/`packaging`/`anaconda`/`program`/`airymax-disk` 五份日志尾部以 `AIRYMAX-INST-ERROR` 同时写串口与本地控制台 | 验收与本地现场即时捕获 |
 | `/tmp/airymax-disk.log` | `%pre` 选盘过程 | 安装器环境，装完消失 |
 | `/root/airymax-disk.log`、`/root/airymax-post.log` | 选盘记录副本与 `%post` 全程 | 随目标系统保留 |
 | `/var/log/airymax/*.log` | 品牌化等分项日志（如 `efi-brand.log`） | 随目标系统保留 |
