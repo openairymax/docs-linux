@@ -138,7 +138,7 @@ flowchart TD
 | # | 引用 | 为什么单列 |
 |---|------|-----------|
 | 1 | `refs/heads/main` | 派发从 `main` 取，`github.sha` 就是它 |
-| 2 | `refs/heads/dev/hubs-01` | 父仓 gitlink 指向这条分支的提交；只推 `main` 会让子模块 checkout 报 `upload-pack: not our ref` |
+| 2 | 子模块开发分支：八棵 `main`、kernel `ALK-6.6-dev` | 父仓 gitlink 指向这些分支上的提交；子模块只推一侧或分支滞后会让 checkout 报 `upload-pack: not our ref` |
 | 3 | `refs/tags/v<版本>` | 发版以 tag 为准；注解标签要先剥到提交再比，标签对象本身的 sha 不是构建用的提交 |
 
 用仓库自带的门禁逐条核对，不凭 `git log` 的印象判断：
@@ -146,8 +146,12 @@ flowchart TD
 ```bash
 ci/ci.sh remote-sync --ref main --sha "$(git rev-parse main)" \
     --remote origin --remote github
-ci/ci.sh remote-sync --ref dev/hubs-01 --sha "$(git rev-parse dev/hubs-01)" \
-    --remote origin --remote github
+for m in memory security cognition services cloudnative tests-linux system distro; do
+    ci/ci.sh remote-sync --repo "$m" --ref main \
+        --sha "$(git -C "$m" rev-parse main)" --remote origin --remote github
+done
+ci/ci.sh remote-sync --repo kernel --ref ALK-6.6-dev \
+    --sha "$(git -C kernel rev-parse ALK-6.6-dev)" --remote origin --remote github
 ci/ci.sh remote-sync --kind tags --ref "v${VERSION}" \
     --remote origin --remote github
 ```
