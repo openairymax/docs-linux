@@ -346,6 +346,13 @@ agent-linux 提供 `airymaxos-config-check` 工具，对全栈配置执行静态
 
 **OS-OPS-114**：`airymaxos-config-check` 必须在以下时机执行：(1) 系统启动后（firstboot 阶段）；(2) dnf 升级 `%post` 之后；(3) 管理员手动修改配置后。任一验证失败必须阻止 daemon 启动并告警（S-1 反馈闭环）。
 
+工作站装机在系统编排名单收口段同样运行
+`airymaxos-config-check --all --root / --dry-run`：退出码大于 1 时以
+`AIRYMAX-INSTALL-FAIL reason=config-check` 中止安装，逐条明细写入
+`install.log` 与 `/var/log/airymaxos/config-check.log`；退出码 1 的
+告警放行并记录。首启阶段失败时把逐条明细写到 journal 并在阶段失败行
+携带首条 `FAIL` 归因，见 `11-boot-diagnostics.md` §2.3。
+
 ### 8.2 验证流程图
 
 ```mermaid

@@ -130,6 +130,14 @@ console 侧只出 ASCII 代号，journal 侧出中文阶段名：
 中文行；logger 缺席或失败时 ASCII 行回落到 stdout，证据不丢失。因此
 `AC-B1` 的「每个阶段恰好一条结论行」在两条通道上同时成立。
 
+配置校验失败时不只保留汇总行：`firstboot.sh` 把
+`airymaxos-config-check` 的逐条输出写到 stderr 进入 journal（前缀
+`[首启] 配置校验:`），失败行的 `err` 取首条 `FAIL` 的规则、键名与
+实际值，汇总行 `AIRYMAX-CONFIG-CHECK fail ...` 仍作为判据。告警
+（退出码 1）同样落明细但不使首启失败，避免把配置漂移告警误判为启动
+故障。现场排查先用 `journalctl -u agentrt-firstboot` 看明细，再按
+规则号回到 `02-configuration.md` 查应然值。
+
 ### 2.4 一次开机一条
 
 阶段结论每开机只出一次，避免 timer 重跑的单元把屏幕与 journal 刷满：

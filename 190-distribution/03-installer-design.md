@@ -576,6 +576,14 @@ grub_args.sh --append ''        # 收敛 console 集合与 1 秒菜单
 `/etc/fstab` 的 `persist` 结果与两个账户状态；任一步失败即写 `AIRYMAX-INSTALL-FAIL
 reason=...` 并中止安装。最小剖面导出包清单到 `/etc/airymaxos-packages`。
 
+工作站装机的系统编排名单后的收口段以 `--dry-run` 运行
+`airymaxos-config-check --all --root /`：非零返回把校验器逐条输出以
+`AIRYMAX-CONFIG-DIAG` 写入 `install.log`（同时落在
+`/var/log/airymaxos/config-check.log`），退出码大于 1 时以串口
+`AIRYMAX-INSTALL-FAIL reason=config-check` 中止安装；退出码 1 的告警
+放行并记录。这样镜像配置不合格在安装阶段即失败，而不是重启后以
+degraded 暴露，且 `install.log` 直接给出规则号、键名和实际值。
+
 ### 5.2 工作站安装 kickstart（实装）
 
 0.0.5 的完整安装对应 `distro/kickstart/airymaxos-workstation.ks`，与最小剖面共用
