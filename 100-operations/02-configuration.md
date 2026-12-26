@@ -111,7 +111,7 @@ agent-linux 关心的 sysctl 参数按子系统分组：
 
 **OS-OPS-124**：sysctl 文件命名必须遵循 `NN-name.conf` 格式（NN 为两位数字），数字越小优先级越低；同参数后加载覆盖先加载，`99-local.conf` 拥有最高覆盖权。
 
-**OS-OPS-125**：禁止在多个文件中重复声明同一 sysctl 参数；重复声明视为配置漂移，由 `airymaxos-config-check` 检测并告警（E-2 可观测性）。
+**OS-OPS-125**：禁止在多个文件中重复声明同一 sysctl 参数；重复声明视为配置漂移，由 `airymaxos-config-check` 检测并告警（E-2 可观测性）。验收等测试 overlay 注入的 sysctl drop-in 同样受此约束，只能声明产品层未声明的观测键。
 
 三个包交付文件统一由非 install-only 的 `airymaxos-system` 携带：`airymaxos-kernel` 是 install-only 包，多内核版本并行安装时同一路径会被多个版本共同拥有，旧版本卸载会误删或覆盖管理员配置。因此跨内核版本共享的 `/etc/sysctl.d/` 不归内核包，内核只负责提供被这些参数约束的代码。
 
