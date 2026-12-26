@@ -98,12 +98,12 @@ agent-linux 1.0.1 阶段的形式化验证路径如下：
 
 ### 2.5 发行镜像与装机验收覆盖（0.0.5 发版后登记）
 
-> **登记时间**：2026-11-25；**证据**：`image-build` run `45545001517`（提交 `f82d9b62`）五个作业全绿；v0.0.5 发行页 60 项资产中通道清单只有 `channel.json`，无 ISO 文件（ISO 经 ghcr 交付）。
+> **登记时间**：2026-12-26（v0.0.5）；**证据**：`image-build` run `45545001517`（提交 `f82d9b62`）五个作业全绿；v0.0.5 发行页 61 项资产含 `channel.json` 与 `channel-aarch64.json`，ISO 经 ghcr 交付；GHCR `airymaxos-iso` 与 `airymaxos-iso-aarch64` 的 `v0.0.5` 清单摘要与对应通道清单一致。
 
 | 架构 | 内核 RPM | ISO 组装 | 装机验收 | 发行位（ISO 引用 + 通道清单） | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| x86_64 | ✅ | ✅ | ✅ U 盘 + BIOS CD-ROM + UEFI CD-ROM | ✅ `-iso` + `channel.json` | 0.0.5 唯一带发行通道清单的架构 |
-| aarch64 | ✅ | ✅ | ✅ UEFI usb / cdrom 两个实例 | ⚠️ 自 0.0.6 起 | `f82d9b62` 轮已过组装与两条 UEFI 装机腿，发行页无 `channel-aarch64.json`；按架构分名与独立发行位自 0.0.6 起生效 |
+| x86_64 | ✅ | ✅ | ✅ U 盘 + BIOS CD-ROM + UEFI CD-ROM | ✅ `airymaxos-iso:v0.0.5` + `channel.json` | BIOS / UEFI 双固件 |
+| aarch64 | ✅ | ✅ | ✅ UEFI usb / cdrom 两个实例（QEMU） | ✅ `airymaxos-iso-aarch64:v0.0.5` + `channel-aarch64.json` | UEFI；不承诺实机装机 |
 | riscv64 | ✅ 交叉构建 | ❌ | ❌ | ❌ | 缺口，见下 |
 | loongarch64 | ✅ 交叉构建 | ❌ | ❌ | ❌ | 缺口，见下 |
 
