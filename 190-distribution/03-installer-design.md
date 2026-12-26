@@ -62,6 +62,7 @@ distro/
 ├── kickstart/airymaxos-workstation.ks # 工作站剖面配方
 ├── kickstart/disk-select.sh      # 选盘、布局生成与选盘记录（唯一实现）
 ├── kickstart/install-lib.sh      # 安装段公共函数与串口标记
+├── kickstart/onerror-dump.sh     # 安装失败取证：串口与本地控制台双落点（双剖面嵌入）
 ├── kickstart/rtc-sync.sh         # 装机末段 RTC 写入
 ├── tools/ks_embed.py             # 把共享脚本展开进 kickstart 脚本段
 ├── tools/ks_spec.py              # 构建期姿态到安装期配方的投影
@@ -494,7 +495,8 @@ KMS 覆盖到位后再移除该参数即可恢复画面。最小剖面不装桌�
 > 分区不走 `autopart`：`%pre` 调用 `disk-select.sh` 生成逐项 `--ondisk`
 > 的片段并 `%include`，系统分区与数据分区分离（§3.6）。两份配方共用同一份
 > 选盘规则，构建期由 `tools/ks_embed.py` 把 `install-lib.sh`、`disk-select.sh`
->（以及安装段的 `rtc-sync.sh`）展开进脚本段。
+>（以及安装段的 `rtc-sync.sh` 与 `%onerror` 段的 `onerror-dump.sh`）展开进
+> 脚本段。失败取证也只有 `onerror-dump.sh` 一份实现，两个剖面同批嵌入。
 >
 > **历史口径**：0.0.3 曾以 `cdrom` 源与 `autopart --type=plain --fstype=ext4`
 > 收敛首版装机面；0.0.4 起改为 `url` 源 + 离线载荷仓库 + 显式分区。§5.2 的
@@ -786,7 +788,7 @@ grub_args.sh --append 'loglevel=5 plymouth.enable=0'
 
 | 落点 | 内容 | 生命周期 |
 |------|------|----------|
-| 串口 / `tty0` | `AIRYMAX-*` 标记（`INSTALL`、`DISK-OK`、`BOOT-SET`、`GRUB`、`EFI-SKIP/FAIL`、`DESKTOP-READY/FAIL`）；安装失败时 `%onerror` 另把 `storage`/`packaging`/`anaconda`/`program`/`airymax-disk` 五份日志尾部以 `AIRYMAX-INST-ERROR` 同时写串口与本地控制台 | 验收与本地现场即时捕获 |
+| 串口 / `tty0` | `AIRYMAX-*` 标记（`INSTALL`、`DISK-OK`、`BOOT-SET`、`GRUB`、`EFI-SKIP/FAIL`、`DESKTOP-READY/FAIL`）；安装失败时 `%onerror`（两个剖面共用嵌入的 `onerror-dump.sh`）另把 `storage`/`packaging`/`anaconda`/`program`/`airymax-disk` 五份日志尾部以 `AIRYMAX-INST-ERROR` 同时写串口与本地控制台 | 验收与本地现场即时捕获 |
 | `/tmp/airymax-disk.log` | `%pre` 选盘过程 | 安装器环境，装完消失 |
 | `/root/airymax-disk.log`、`/root/airymax-post.log` | 选盘记录副本与 `%post` 全程 | 随目标系统保留 |
 | `/var/log/airymax/*.log` | 品牌化等分项日志（如 `efi-brand.log`） | 随目标系统保留 |
