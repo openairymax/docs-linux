@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # agent-linux（AirymaxOS）发布流程详细设计
 > **文档定位**：agent-linux（AirymaxOS）120-development-process 模块第 9 卷——发布流程详细设计。本文档详述发布前准备、发布物料清单、发布签名、发布渠道、发布后验证与回滚策略，是稳定版本发布（05 卷）在工程操作层的完整展开。\
-> **文档版本**：v1.0.3\
-> **最后更新**： 2026-11-04\
+> **文档版本**：v1.0.4\
+> **最后更新**： 2026-12-26\
 > **上级文档**：[120-development-process README](README.md)\
 > **同源映射**：agentrt 发布流程 + Linux 6.6 内核发布流程（`release-process.rst` + kernel.org 发布工具链）\
 > **理论根基**：Linux 6.6 内核基线 + Airymax S-4 涌现性管理 + SSoT v2 单一权威源 + C-2 增量演化\
@@ -697,7 +697,8 @@ flowchart TD
 | v1.0.1 | 2026-07-18 | 初始版本：建立 5 步发布前准备流程（code freeze → RC1 → 测试 → RC2 → 签核）、12 项发布物料清单（含 14 个 RPM × 4 架构 + SBOM + defconfig + 文档快照）、GPG + 实时签名双签名体系、4 类发布渠道（AtomGit + RPM 仓库 + 容器镜像 + 文档站点）、5 步发布后验证（安装 + 升级 + 回归 + 性能监控 + 用户反馈）、`airy-rollback` 回滚策略（含快照恢复机制）、12 项发布质量门、发布归档规范 |
 | v1.0.2 | 2026-11-04 | 增加 §2.7「派发前同源核对」：`main` / `dev/hubs-01` / `tag` 三处引用须在每个远程同 sha，用 `ci/ci.sh remote-sync` 逐条核对并区分落后、无此分支、不可达、超时四种失败；补齐「同 tag 单轮、被顶 run 留日志」的派发纪律 |
 | v1.0.3 | 2026-11-04 | 增加 §6.7「更新通道放行」：正式版建页固定 `make_latest: false` 并停在 held，只有发布机在 B 轮 `AIRYMAX-SMOKE-PASS` 之后用 `ci/ci.sh release-stage --stage promote` 才能把页面推进 `releases/latest`；说明重跑同一 tag 会收回 held 及其理由 |
+| v1.0.4 | 2026-12-26 | §2.7 同源核对对齐 main 基线：父仓只保留 `main`，八棵叶子仓核对 `main`、kernel 核对 `ALK-6.6-dev`，命令补 `--repo` 逐棵执行（`dev/hubs-01` 已停用） |
 
 ---
 
-> **文档结束** | agent-linux 发布流程详细设计 v1.0.3 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
+> **文档结束** | agent-linux 发布流程详细设计 v1.0.4 | 维护者：开源极境工程与规范委员会 | "From data intelligence emerges."
