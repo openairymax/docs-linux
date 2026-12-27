@@ -588,13 +588,16 @@ gsettings set org.freedesktop.ibus.general.hotkey triggers \
 > 由 `99-airymaxos-default.gschema.override` 给出；`GTK_IM_MODULE`／
 > `QT_IM_MODULE`／`XMODIFIERS` 由 `xinitrc.d/70-airymax-im.sh` 导出，
 > autostart 的 `Exec` 调 `/usr/lib/airymaxos/desktop/im_start.sh`：
-> 该包装脚本拉起 `ibus-daemon -drx` 后在按秒窗口内确认全局引擎就绪，
-> 仍为空时按 `preload-engines` 首项显式设置（再失败以 `-r` 重启一次
-> 守护进程），只在为空时兜底、不覆盖用户已选引擎；结论行写
+> 该包装脚本只在守护进程缺席时拉起 `ibus-daemon -dx`，随后按墙钟等待
+> 全局引擎（默认 420 秒，每 60 秒写一条 `status=waiting elapsed=...`），
+> 仍为空时按 `preload-engines` 首项显式设置并在 15 秒内确认生效；只在
+> 为空时兜底、不覆盖用户已选引擎，也不替换正在运行的守护进程；仅当守护
+> 进程确实退出才重拉一次，失败结论行带 `daemon=up/down`。结论行统一写
 > `AIRYMAX-IM status=...` 到 journal（`journalctl -t airymax-im`）。
-> 验收轮 52044159474 的 aarch64 USB 腿出现过守护进程已在跑而全局引擎
-> 为空的首启，这是引入包装脚本的直接原因。微信输入法没有 Linux 版，
-> 无法内置。
+> 验收轮 52044159474 的 aarch64 USB 腿与 52070992524 的 aarch64 CD-ROM
+> 腿都出现过守护进程已在跑而全局引擎落位晚于旧窗口的首启，后者还因旧
+> 脚本误报 `failed` 并重复执行 `-r` 而留下相反结论。微信输入法没有
+> Linux 版，无法内置。
 
 拼音引擎的开箱参数同样落在 override 的
 `[com.github.libpinyin.ibus-libpinyin.libpinyin]` 段（键名与类型取自包内
