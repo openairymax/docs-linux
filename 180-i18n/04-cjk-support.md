@@ -297,12 +297,18 @@ airymaxos-fonts-cjk-common-1.0.1-1.noarch.rpm    # 通用 CJK（共享字形）
 └── SarasaMonoKR-Regular.ttf          # 韩文等宽
 ```
 
-> **0.0.5 实装口径（2026-12-10）**：上面的 `airymaxos-fonts-cjk-*` 五子包与
+> **0.0.5 实装口径（2026-12-26）**：上面的 `airymaxos-fonts-cjk-*` 五子包与
 > Sarasa Mono 是设计目标，0.0.5 尚未实装。0.0.5 直接消费 openEuler
-> 24.03 LTS-SP3 仓库的字体包：正文中文由 `wqy-microhei-fonts`（主）与
-> `wqy-zenhei-fonts`（兜底）承担，西文由 `dejavu-fonts`／`liberation-fonts`
-> 承担；0.0.5 新增的只有**等宽 CJK `google-noto-sans-mono-cjk-sc-fonts`**
-> （noarch，三架构同包）。
+> 24.03 LTS-SP3 仓库的字体包：正文中文由
+> `google-noto-sans-cjk-ttc-fonts`（`Noto Sans CJK SC`，主）与
+> `wqy-microhei-fonts`／`wqy-zenhei-fonts`（兜底）承担，等宽 CJK 由
+> `google-noto-sans-mono-cjk-sc-fonts`（`Noto Sans Mono CJK SC`）承担，
+> 西文由 `dejavu-fonts`／`liberation-fonts` 承担，均为 noarch、
+> 三架构同包。`99-airymaxos-default.gschema.override` 与
+> `65-airymaxos-sans.conf` 的正文族声明依赖 Noto Sans CJK SC 常规族存在；
+> 该包此前不在 comps 桌面组，ISO 内只有 Mono 子包，正文字体族缺失时
+> fontconfig 静默回退、GTK 与 UKUI 仍分属两套度量，2026-12-26 补入
+> mandatory，文泉驿保留为回退。
 >
 > 等宽族是终端字距的关键：镜像此前没有任何等宽 CJK 族，mate-terminal 取
 > `org.mate.interface monospace-font-name` 默认值 `Monospace 10` 时被解析成
