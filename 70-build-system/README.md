@@ -110,7 +110,7 @@ RPM 与 ISO 全部由 `distro/` 的脚本与配方产出，`imageTailor`/`Yocto`
 **关键约束**：
 
 1. **不 fork 原则**：仅通过配置覆盖实现定制，不 fork openEuler 构建工具链（imageTailor/Yocto/isocut/Anaconda/OBS/dnf）
-2. **版本对齐**：agent-linux 内核基线 6.6.149（OLK-6.6 为 openEuler 在 6.6.0 分叉并自带补丁维护，非 vanilla 同版本号对应）
+2. **版本对齐**：agent-linux 内核基线 6.6.166（vanilla linux-stable 6.6.y 紧跟上游补丁级更新，当前由 6.6.161 抬至 6.6.166；OLK-6.6 为 openEuler 在 6.6.0 分叉并自带补丁维护，非 vanilla 同版本号对应）
 3. **IRON-7 不变**：openeuler_defconfig 中触及核心子系统的 CONFIG 由 `configs/defconfig-agent` 覆盖回 vanilla 默认值
 
 ---

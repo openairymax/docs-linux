@@ -254,9 +254,9 @@ flowchart LR
 
 ## 5. filechk 版本注入与 Makefile.airymaxos
 
-版本号的注入是 Kbuild 中 `filechk` 宏的典型应用场景。agent-linux 规划把上游的供应商版本文件改写为 `Makefile.airymaxos`，定义自身的 LTS/主/次/发布四元版本，并通过 `filechk_version.h` 注入到 `include/generated/uapi/linux/version.h`。
+版本号的注入是 Kbuild 中 `filechk` 宏的典型应用场景。agent-linux 把上游的供应商版本文件改写为 `Makefile.airymaxos`，定义自身的 LTS/主/次/发布四元版本，并通过 `filechk_version.h` 注入到 `include/generated/uapi/linux/version.h`。
 
-> **未实现标注**：`Makefile.airymaxos` 目前**不存在**——`kernel/` 根目录仅含上游 `Makefile`（版本由上游 `VERSION=6` / `PATCHLEVEL=6` / `SUBLEVEL=149` 决定）。本节为规划描述：1.0.1+ 将引入独立的 Airymax 版本四元组注入，当前版本号直接沿用上游 6.6.149。
+> **落地状态**：`kernel/Makefile.airymaxos` 自 0.0.3 起已在树内，顶层 `Makefile` 以 `include $(srctree)/Makefile.airymaxos` 引入并 `export` 四个变量，由 `filechk_version.h` 生成 `AIRYMAXOS_LTS`／`_MAJOR`／`_MINOR`／`_RELEASE` 与 `AIRYMAXOS_VERSION_CODE`。当前取值 `LTS=0`、`MAJOR=0`、`MINOR=5`、`RELEASE=""`；内核稳定版仍取上游 `VERSION=6`／`PATCHLEVEL=6`／`SUBLEVEL=166`，配方以 `%global kernel_version 6.6.166` 复述，`ci/gates/kernel-consistency.sh --kind specver` 与 `build-kernel.sh` 对两处逐字比对。
 
 ### 5.1 filechk 宏机制
 
@@ -279,16 +279,16 @@ endef
 
 工作流：先写到临时文件 `$(tmp-target)`，若目标不存在或内容不同（`cmp -s`）则 `mv` 覆盖，否则保持原文件与时间戳不变。这正是 E-3（资源确定性：最小变更面）的工程体现——版本号没变就不触发下游重编。
 
-### 5.2 Makefile.airymaxos 供应商版本注入（规划）
+### 5.2 Makefile.airymaxos 供应商版本注入
 
-agent-linux 规划用 `Makefile.airymaxos` 取代上游供应商版本文件，定义四元版本号（当前未实现，见 §5 未实现标注）：
+agent-linux 用 `Makefile.airymaxos` 承载供应商版本四元组，与上游版本字段并列存在（只放版本四元组，特性开关仍走 Kconfig）：
 
 ```makefile
 # SPDX-License-Identifier: GPL-2.0
 # Makefile.airymaxos —— agent-linux 供应商版本定义
 AIRYMAXOS_LTS = 0
-AIRYMAXOS_MAJOR = 9999
-AIRYMAXOS_MINOR = 0
+AIRYMAXOS_MAJOR = 0
+AIRYMAXOS_MINOR = 5
 AIRYMAXOS_RELEASE = ""
 ```
 

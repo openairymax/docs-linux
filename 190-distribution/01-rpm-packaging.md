@@ -91,7 +91,7 @@ distro/specs/
 
 ```bash
 airymaxos-firmware (noarch)
-  Provides: airymaxos-firmware-6.6.161
+  Provides: airymaxos-firmware-6.6.166
   Requires: linux-firmware, wireless-regdb, kmod
 
 airymaxos-kernel (主包，install-only 身份声明)
@@ -101,7 +101,7 @@ airymaxos-kernel (主包，install-only 身份声明)
 ├── airymaxos-kernel-devel       # /usr/src/kernels/<release>/
 └── airymaxos-kernel-tools       # perf/bpftool，仅原生构建
   Requires: airymaxos-kernel-core, airymaxos-kernel-modules,
-            airymaxos-firmware-6.6.161
+            airymaxos-firmware-6.6.166
 
 airymaxos-release (noarch)
   Provides: system-release, system-release(releasever)
@@ -225,7 +225,7 @@ airymaxos-system (x86_64/aarch64)
 
 %global airy_version 0.0.5
 %{!?airy_release:%global airy_release 1}
-%global kernel_version 6.6.161
+%global kernel_version 6.6.166
 %global kernel_local -alk.%{airy_release}
 %global kernel_release %{kernel_version}%{kernel_local}
 %global kernel_abi %{kernel_version}
@@ -287,7 +287,7 @@ Requires:       airymaxos-kernel-core = %{version}-%{release}
 > 包管理器当成「已安装」跳过。测试或复现单配方时也可显式 `--define "airy_release N"`。
 
 > **版本事实源**：四个配方的 `Version` 都是 0.0.5（`airy_version`），内核稳定版是
-> 6.6.161（`kernel_version`）。文档不另设版本号；改版必须同时改配方并重新构建。
+> 6.6.166（`kernel_version`）。文档不另设版本号；改版必须同时改配方并重新构建。
 
 ### 3.2 %prep 阶段
 
