@@ -587,7 +587,14 @@ gsettings set org.freedesktop.ibus.general.hotkey triggers \
 > `preload-engines=['libpinyin','xkb:us::eng']`、`engines-order` 同步，
 > 由 `99-airymaxos-default.gschema.override` 给出；`GTK_IM_MODULE`／
 > `QT_IM_MODULE`／`XMODIFIERS` 由 `xinitrc.d/70-airymax-im.sh` 导出，
-> `ibus-daemon -drx` 由 autostart 拉起。微信输入法没有 Linux 版，无法内置。
+> autostart 的 `Exec` 调 `/usr/lib/airymaxos/desktop/im_start.sh`：
+> 该包装脚本拉起 `ibus-daemon -drx` 后在按秒窗口内确认全局引擎就绪，
+> 仍为空时按 `preload-engines` 首项显式设置（再失败以 `-r` 重启一次
+> 守护进程），只在为空时兜底、不覆盖用户已选引擎；结论行写
+> `AIRYMAX-IM status=...` 到 journal（`journalctl -t airymax-im`）。
+> 验收轮 52044159474 的 aarch64 USB 腿出现过守护进程已在跑而全局引擎
+> 为空的首启，这是引入包装脚本的直接原因。微信输入法没有 Linux 版，
+> 无法内置。
 
 拼音引擎的开箱参数同样落在 override 的
 `[com.github.libpinyin.ibus-libpinyin.libpinyin]` 段（键名与类型取自包内
