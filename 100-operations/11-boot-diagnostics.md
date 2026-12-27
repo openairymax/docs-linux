@@ -315,6 +315,12 @@ systemd 已停在别处。反复重启的单元让作业表每轮都变，这一
 - `crashkernel=512M` 是下限。kdump 内核起不来时（`kdumpctl status` 报
   内存不足），抬到 1G 并在启动参数固化，不得靠调小 `-d` 级别掩盖。
 - 转储与调试符号不随镜像发布：体积数百 MB，且 `vmlinux` 属构建期产物。
+- 安装后首次启动时 `kdump.service` 会调用 dracut 重建 initramfs
+  （验收轮 52070992524 的 TCG aarch64 CD-ROM 腿实测约 330 秒，期间
+  负载到 18）。系统包以 `kdump.service.d/50-airymax-kdump-nice.conf`
+  将重建设为 `Nice=19` 与 `IOSchedulingClass=idle`，避免与桌面会话
+  争抢 CPU 与块设备带宽；此时核对 AC-KD1 需等 `kdump` 结束 activating，
+  重建完成后的 `enabled/active` 与 `kexec_crash_loaded=1` 判据不变。
 
 ### 7.1 前置核对
 
