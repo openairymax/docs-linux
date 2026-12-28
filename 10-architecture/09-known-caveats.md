@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # agent-linux 已知限制与设计边界
 
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）已知限制集中登记文档——参照 seL4 `CAVEATS.md` 工程实践，集中文档化所有已知设计限制、平台验证覆盖、形式化验证边界、兼容性降级策略与已延期设计项。各子模块文档中已有的"已知问题"章节仅作为子模块内部记录，**本文档为跨子仓的集中索引与权威登记**。\
-> **文档版本**：v1.0.4\
-> **最后更新**： 2026-12-10\
+> **文档版本**：v1.0.5\
+> **最后更新**： 2026-12-28\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **保密级别**：开源公开\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
@@ -112,6 +112,16 @@ riscv64 / loongarch64 的 ISO 侧尚未接线，原因与解除条件：
 1. **无原生托管运行器**：ISO 组装与装机验收都要求目标架构原生执行（aarch64 腿跑在 `ubuntu-24.04-arm` 上），GitHub 托管运行器没有这两个架构的形态；`release.yml` 的交叉构建只产出内核 RPM，不产出可装机介质。
 2. **闭包收割要求宿主架构等于目标架构**：`distro/scripts/lib/closure.sh` 的 `cl_arch()` 直接拒绝跨架构收割，因为 `dnf --installroot` 事务要在目标架构上执行 scriptlet；binfmt + qemu-user 交叉能否跑通 scriptlet 尚未实测，不得按推断记为可用。
 3. **解除条件**：提供原生 riscv64 / loongarch64 运行器（自托管亦可），并对该架构的 netinst 介质、引导包与闭包配方逐项实测取证后，才允许在 `image-build` 矩阵中增列该腿。
+
+### 2.6 0.0.5 完全版范围与已登记边界（2026-12-28）
+
+> 本节记录 0.0.5 审计确认的范围边界：账本 `open=0` 只表示 0.0.5 的归属判定已收口，不代表以下延期项已实装。
+
+1. **明确移出 0.0.5 的能力**：io_uring 安全加固、记忆 L2–L4/CXL/PMEM、CoreLoopThree 内核 kthread、printk 桥、ostree 分层 rootfs、内核设备/驱动/总线框架、Agent 虚拟设备驱动、VFIO/IOMMU、L1→L4 递进数据流、Panic 生存路径与 MemoryRovol CSI 归入后续版本，0.0.5 不提供这些接口承诺。
+2. **降级或部分实现**：记忆 L1 内核系统调用 `airy_rovol` 全部返回 ENOTSUP，用户态 `memoryrovol` 仍为不入镜像的实验模块；0.0.5 可核查的记忆 L1 路径是 cognition flow 的 `memory.ndjson` 追加。Logger Daemon 只实现严格 INI 配置、只读共享映射、eventfd 批量消费、按 level 过滤、按量/按时轮转与 SIGHUP 整份校验；facility/调用者/正则过滤、zstd/gzip 归档、哈希链/Ed25519/TPM、HA 转发与 Capability Folding 尚未落地。
+3. **安装器基线**：`distro/kickstart/airymaxos-workstation.ks` 以 Anaconda text 模式为自动化基线，图形化安装器与定制安装器尚未实现，不作为 0.0.5 已交付能力。
+4. **平台与镜像**：riscv64/loongarch64 仅有内核 RPM 交叉构建，ISO 侧未接线，原因见 §2.5。Gitee 内核镜像当前被平台阻断；AtomGit 主平台与 GitHub 镜像为有效同步源。
+5. **日志留存边界**：openEuler systemd 255-61 厂商补丁会在启动 600 s 内清理除 `system.journal` 外的 journal 文件与 `*.journal~`，异常重启后的上一周期 journal 可能丢失；现场取证须直接检查 `/var/lib/systemd/coredump/` 等目录，不依赖 `coredumpctl` 单独枚举。该厂商补丁的修复未进入 0.0.5 制品。
 
 ***
 
@@ -483,6 +493,7 @@ ES-SEL4-3（服务用户态化）的落地风险待 1.0.1 阶段评估：
 | v1.0.2 | 2026-11-04 | §5.1 新增「airy 能力面无用户态出口」：tracepoint 计数与 `cap_used` 恒为 0、注入通道只读，补齐调用点顺延 KRN-01（对应 01-ftrace-framework.md §10.5） |
 | v1.0.3 | 2026-11-25 | 新增 §2.5 发行镜像与装机验收覆盖（0.0.5 发版后登记）：x86_64 全链含发行位；aarch64 组装与两条 UEFI 装机腿已通过、独立发行位自 0.0.6 起；riscv64 / loongarch64 仅有交叉构建的内核 RPM，ISO 侧因无原生运行器与闭包宿主架构约束未接线 |
 | v1.0.4 | 2026-12-10 | §8.5 落地产物行按源码树纠正：`build/airy-kernel.spec`、`meta-airymax/`、`custom/cfg_airymax/`、`ks-airymax.cfg` 已移除，改登记现承载路径 `distro/specs/kernel/airymaxos-kernel.spec`、`distro/specs/airymaxos-system.spec` 与 `distro/kickstart/*.ks` |
+| v1.0.5 | 2026-12-28 | 新增 §2.6 0.0.5 完全版范围与已登记边界：明确移出能力、记忆 L1/Logger Daemon 降级项、Anaconda text 安装器基线、riscv64/loongarch64 ISO 缺口、journald 厂商补丁清理边界与 Gitee 内核镜像状态 |
 
 ***
 
