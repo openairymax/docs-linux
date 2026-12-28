@@ -2,8 +2,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 
 # 零拷贝 Ring Buffer 日志数据流
 > **文档定位**：A-ULP（统一日志与打印系统）零拷贝 Ring Buffer 日志数据流的唯一权威设计\
-> **文档版本**：v1.0.1-fix2\
-> **最后更新**： 2026-11-23\
+> **文档版本**：v1.0.1-fix3\
+> **最后更新**： 2026-12-28\
 > **上级文档**：[Airymax Unify Design 总纲](../10-architecture/10-unify-design.md) §5\
 > **设计依据**：综合修正方案 §4.2.2（A-ULP 设计）+ §6.2.1 C-07（DMA 一致性内存修正）
 
@@ -22,7 +22,7 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 - **目标读者**：agent-linux 内核开发者、Logger Daemon 开发者、性能工程师
 - **前置知识**：理解 [10-unify-design.md](../10-architecture/10-unify-design.md) A-ULP 模块、[09-sc-log-types-contract.md](../30-interfaces/09-sc-log-types-contract.md) 128B 记录格式
 - **预计阅读时间**：30 分钟
-- **核心概念**：alloc_pages + mmap、无锁 Ring Buffer、reserve/commit 两阶段、Fastpath、eventfd、Logger Daemon、Panic 回退
+- **核心概念**：alloc_pages + 只读 mmap、无锁 Ring Buffer、reserve/commit 两阶段、Fastpath、eventfd、Logger Daemon、Panic 回退
 - **复杂度标识**：高级
 
 ---
@@ -36,112 +36,48 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 1. **场景不匹配**：DMA 一致性内存的设计目标是为 DMA 设备（网卡、磁盘控制器）提供与 CPU 缓存一致的内存映射。日志场景的生产者是 CPU（内核态），消费者也是 CPU（用户态 Logger Daemon），**没有 DMA 设备参与**，使用 DMA 一致性内存是语义错配。
 2. **性能损耗**：在 x86_64 架构下，CPU 默认缓存一致（cache-coherent），`dma_alloc_coherent` 会额外设置 `PAGE_KERNEL_NOCACHE` 或类似属性，禁用 cache 反而**降低** CPU 访问性能。
 
-### 1.2 正确方案：alloc_pages + mmap（P0-D8 修复：分页写保护）
+### 1.2 已落地方案：alloc_pages + mmap（只读用户映射）
 
-A-ULP 采用 `alloc_pages(GFP_KERNEL)` 分配连续物理页 + `remap_pfn_range` 映射到用户态。
-
-> **⚠️ 实现状态标注（v1.0.1-fix2）**：P0-D8 分页写保护（header / tail / data 分页、按页设置只读）为**设计态，未落地**。当前实现（`kernel/log/airy_log_ring.c`）为**单一 `kaddr` 连续区**：`struct airy_log_ring_header`（40B，含 `head`/`committed_head`/`tail`/`capacity`/`record_size`/`frozen`）置于区首，`record[0]` 紧随其后；设备按整个区一次性映射，消费者侧以 `PROT_READ` 映射。**设备不强制写保护**：有写权限的进程自行以可写方式映射仍能篡改，因此只读映射是纪律而非隔离。以下 P0-D8 设计保留为规划稿，落地时以物理文件为准。
-
-**内存布局**（P0-D8 早期设计稿，tail 页已不适用）：
+A-ULP 采用 `alloc_pages(GFP_KERNEL | __GFP_ZERO)` 分配连续物理页，内核侧
+以 `kaddr` 直接访问；设备 `/dev/airy_log` 通过 `remap_pfn_range()` 把同一
+组页映射给 Logger Daemon。实际布局是**单一 `kaddr` 连续区**：
 
 ```
-Page 0:   struct airy_log_ring_ro_header  → PROT_READ（用户态只读）
-Page 1:   struct airy_log_ring_rw_tail    → 已废弃：tail 由生产者独占写
-Page 2+:  record[0] .. record[N-1]        → PROT_READ（用户态只读）
+偏移 0:            struct airy_log_ring_header（40 B）
+                   head / committed_head / tail / capacity / record_size /
+                   frozen / pad —— 全部由内核生产者维护
+偏移 40 起:        record[0] .. record[capacity-1]，每条 128 B
 ```
 
-> v1.0.1-fix2 起 `tail` 由生产者覆盖写时前移（§2.2），消费者不再持有任何共享写权限。若后续落地 P0-D8，只需把 header 与 data 分页设为只读，不存在"可写 tail 页"。
+`tail` 由生产者在覆盖写时前移，消费者只维护私有游标，不再需要任何共享
+写页，也不存在页级可写分区。驱动据此把用户映射收紧为**整区只读**：
+
+- `airy_log_ring_mmap_perm()` 只接受同时具备 `VM_READ` 且不带 `VM_WRITE`/
+  `VM_EXEC` 的映射；可写、可执行或 `PROT_NONE` 映射返回 `-EACCES`。
+- 通过校验的 VMA 清除 `VM_MAYWRITE | VM_MAYEXEC`，防止映射后以
+  `mprotect()` 升级为可写或可执行；`VM_SHARED | VM_DONTEXPAND | VM_DONTDUMP`
+  保持不变。
+- 用户页表项由只读 `vm_page_prot` 建立，内核通过直接映射写入不受影响；
+  消费者（`logd_ring_open()`）以 `PROT_READ | MAP_SHARED` 整区映射，按
+  `slot_seq == cursor + 1` 校验槽位后消费。
 
 ```c
-/* kernel/log/airy_log_ring.c —— 内存分配（P0-D8 设计稿，未实现） */
-
-/* mmap 偏移定义（vm_pgoff 单位为页） */
-#define AIRY_LOG_MMAP_OFF_RO_HEADER  0  /* Page 0: read-only header */
-#define AIRY_LOG_MMAP_OFF_RW_TAIL    1  /* Page 1: writable tail */
-#define AIRY_LOG_MMAP_OFF_RO_DATA    2  /* Page 2+: read-only data */
-
-/* 只读 header（用户态不可写，防止篡改 head/committed_head/capacity/frozen） */
-struct airy_log_ring_ro_header {
-    __u64   head;           /* 生产者 reserve 位置 */
-    __u64   committed_head; /* 生产者 commit 位置（对齐实现字段名） */
-    __u32   capacity;       /* Ring 容量（记录数） */
-    __u32   record_size;    /* 单条记录大小（128B） */
-    __u32   frozen;         /* 冻结标志（Micro-Supervisor 设置） */
-    __u32   pad;
-    /* 填充至 PAGE_SIZE 由 alloc_pages 保证（__GFP_ZERO） */
-};
-
-/* 可写 tail（用户态 Logger Daemon 写消费位置） */
-struct airy_log_ring_rw_tail {
-    __u64   tail;           /* 消费者 read 位置（Logger Daemon 写） */
-    /* 填充至 PAGE_SIZE */
-};
-
-struct airy_log_ring {
-    struct page *pages;         /* 底层物理页（连续：header + tail + data） */
-    void        *kaddr;         /* 内核态虚拟地址 */
-    size_t       size;          /* Ring 总大小（页对齐） */
-    unsigned int order;         /* alloc_pages order */
-    /* 便捷访问指针 */
-    struct airy_log_ring_ro_header *ro_hdr;
-    struct airy_log_ring_rw_tail   *rw_tail;
-    void                            *data_base;
-};
-
-static int airy_log_ring_alloc(struct airy_log_ring *ring, size_t data_size)
+/* kernel/log/airy_log_ring.c —— 已实现的最小映射契约 */
+int airy_log_ring_mmap_perm(unsigned long flags)
 {
-    /* 总大小 = 1 页 ro_header + 1 页 rw_tail + data_size（页对齐） */
-    size_t total = PAGE_SIZE + PAGE_SIZE + PAGE_ALIGN(data_size);
-    ring->order = get_order(total);
-    ring->size  = PAGE_SIZE << ring->order;
-    ring->pages = alloc_pages(GFP_KERNEL | __GFP_ZERO, ring->order);
-    if (!ring->pages)
-        return -ENOMEM;
-    ring->kaddr   = page_address(ring->pages);
-    ring->ro_hdr  = (struct airy_log_ring_ro_header *)ring->kaddr;
-    ring->rw_tail = (struct airy_log_ring_rw_tail *)(ring->kaddr + PAGE_SIZE);
-    ring->data_base = ring->kaddr + 2 * PAGE_SIZE;
+    if ((flags & (VM_WRITE | VM_EXEC)) || !(flags & VM_READ))
+        return -EACCES;
     return 0;
 }
 
-/* mmap 到用户态 Logger Daemon（P0-D8 设计稿，未实现：按 offset 区分保护属性） */
-static int airy_log_ring_mmap(struct file *f, struct vm_area_struct *vma)
-{
-    struct airy_log_ring *ring = f->private_data;
-    unsigned long pgoff = vma->vm_pgoff;
-    unsigned long size  = vma->vm_end - vma->vm_start;
-    pgprot_t prot;
-
-    vm_flags_set(vma, VM_SHARED | VM_DONTEXPAND | VM_DONTDUMP);
-
-    switch (pgoff) {
-    case AIRY_LOG_MMAP_OFF_RO_HEADER:
-        /* P0-D8 设计：header 页只读，禁止用户态篡改 head/committed_head/frozen */
-        prot = pgprot_modify(vma->vm_page_prot, PROT_READ, 0);
-        vma->vm_flags &= ~VM_WRITE;
-        return remap_pfn_range(vma, vma->vm_start,
-                               page_to_pfn(ring->pages),
-                               PAGE_SIZE, prot);
-    case AIRY_LOG_MMAP_OFF_RW_TAIL:
-        /* 已废弃：tail 改由生产者覆盖写时独占前移，见 §2.2 */
-        prot = vma->vm_page_prot;
-        return remap_pfn_range(vma, vma->vm_start,
-                               page_to_pfn(ring->pages) + 1,
-                               PAGE_SIZE, prot);
-    case AIRY_LOG_MMAP_OFF_RO_DATA:
-        /* P0-D8 设计：data 页只读，禁止用户态篡改日志记录 */
-        prot = pgprot_modify(vma->vm_page_prot, PROT_READ, 0);
-        vma->vm_flags &= ~VM_WRITE;
-        return remap_pfn_range(vma, vma->vm_start,
-                               page_to_pfn(ring->pages) + 2,
-                               size, prot);
-    default:
-        return -EINVAL;
-    }
-}
+/* airy_log_ring_mmap() 在 remap_pfn_range() 前调用上述检查，
+ * 并 vm_flags_clear(vma, VM_MAYWRITE | VM_MAYEXEC)。 */
 ```
 
-> **⚠️ P0-D8 修复说明**（v1.0.1-fix，**设计态，未实现**）：原设计将 header + tail + data 放在同一连续内存区域，用户态以 `PROT_READ|PROT_WRITE` 映射整片区域，导致用户态可篡改 header 元数据（`magic`/`head`/`committed_head`/`frozen` 等）和日志记录数据。设计稿将三者分离到不同页：header 页（Page 0）和 data 页（Page 2+）以 `PROT_READ` 只读映射到用户态，仅 tail 页（Page 1）以 `PROT_READ|PROT_WRITE` 映射。**当前实现未落地此设计**——实际为单一 `kaddr` 连续区（`header` + `record[]`，见 `airy_log_ring_init()`），写保护未实现。
+`airy_log_ring_test.c` 的 `mmap_perm_requires_readonly_test` 固化四条拒绝
+路径与一条放行路径。P0-D8 以「整区只读 + 禁止 mprotect 升级」收口，不再
+保留 header/tail/data 三分页规划稿：`tail` 归生产者后没有需要用户可写的
+页，增加分区只会扩大 ABI 而无收益。
 
 ### 1.3 缓存一致性保证
 
@@ -184,7 +120,7 @@ Ring Buffer 使用三个原子索引（v1.0.1-fix：原两索引模型存在消�
 
 > **⚠️ P0-D1 修复说明**（v1.0.1-fix）：原设计仅有 `head`/`tail` 两索引，消费者读取 `[tail, head)` 区间。但 `head` 在 reserve 时即自增，此时 128B 数据尚未写入完成，消费者可能读到半成品数据。引入独立 `committed_head` 后，提交按槽位发布序号推进连续前缀，消费者只读已发布记录。
 
-> **⚠️ P0-D2 落地说明**（v1.0.1-fix2）：设计稿曾计划"满则返回 NULL 丢弃"，但丢弃会让生产者侧无从补偿。当前实现为**覆盖写**：reserve 发现 `head - tail >= capacity` 时先把 `tail` 前移到 `head - capacity + 1`，再发布新槽位。`tail` 仍只有生产者写，SPSC 所有权不变量成立；被覆盖的段由消费者按 `tail` 校正私有游标并上报丢失计数（tracepoint `airy_ring_buffer_write` 的 overrun 位）。生产者写失败（`frozen`）才返回错误。
+> **⚠️ P0-D2 落地说明**（v1.0.1-fix3）：设计稿曾计划"满则返回 NULL 丢弃"，但丢弃会让生产者侧无从补偿。当前实现为**覆盖写**：reserve 发现 `head - tail >= capacity` 时先把 `tail` 前移到 `head - capacity + 1`，再发布新槽位。`tail` 仍只有生产者写，SPSC 所有权不变量成立；被覆盖的段由消费者按 `tail` 校正私有游标并上报丢失计数（tracepoint `airy_ring_buffer_write` 的 overrun 位）。生产者写失败（`frozen`）才返回错误。
 
 ```c
 struct airy_log_ring_header {
@@ -580,6 +516,7 @@ A-ULP 的延迟 SLO（受 [170-performance/05-agent-latency-slo.md](../170-perfo
 | v1.0.1 | 2026-07-21 | 版本号统一：按 IRON-7 铁律，所有文档版本号统一为 v1.0.1（禁止 v1.0/v1.1/v1.1.1/v1.2/v2.0 中间过渡版本） |
 | v1.0.1-fix | 2026-07-26 | P0-D1/D2 修复：引入三索引模型（head/committed_head/tail SPSC 所有权分离），消费者读取 `[tail, committed_head)` 而非 `[tail, head)` 避免读到未提交数据；commit 实现改为写入独立 committed_head 索引 + per-slot magic 扫描推进；内核 mmap 添加 P0-D3/P0-D8 修复说明；v1.0.1 复核：P0-D8 分页写保护标注为设计态（实现为单一 kaddr 连续区），满策略与实现统一为覆盖写，索引字段名统一为 committed_head |
 | v1.0.1-fix2 | 2026-11-23 | 对齐已落地实现：用户态 ABI 固化为 `AIRY_LOG_RING_ABI 1`（header 40B + `_EFD`/`_GEOM`/`_FREEZE` ioctl），发布序号写入记录 reserved 前 8 字节，tail 由生产者覆盖写时独占前移、消费者只维护私有游标并按 tail 校正丢失，`_EFD` 取代 io_uring 注册缓冲；补入实际 `reserve`/`commit`/`write`、`logd_ring_drain` 与 `logd_fmt` 代码，落盘路径改为 `/var/log/agentrt/airy.log`、首版不压缩；§1.3 明确 arm64/riscv64 由 release/acquire 配对保证可见性、无需显式 flush；panic 钩子标注为规划态，性能数字标注为设计值 |
+| v1.0.1-fix3 | 2026-12-28 | P0-D8 写保护实装：mmap 仅接受 PROT_READ 共享映射，拒绝 VM_WRITE/VM_EXEC 并清除 VM_MAYWRITE/VM_MAYEXEC，阻止 mprotect 升级；KUnit 补 `mmap_perm_requires_readonly_test`；删除三分页规划稿，统一为整区只读契约 |
 
 ---
 
