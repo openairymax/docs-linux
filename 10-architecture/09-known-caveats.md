@@ -3,8 +3,8 @@ Copyright (c) 2025-2026 SPHARX Ltd. All Rights Reserved.
 # agent-linux 已知限制与设计边界
 
 > **文档定位**：agent-linux（AirymaxOS，极境智能体操作系统）已知限制集中登记文档——参照 seL4 `CAVEATS.md` 工程实践，集中文档化所有已知设计限制、平台验证覆盖、形式化验证边界、兼容性降级策略与已延期设计项。各子模块文档中已有的"已知问题"章节仅作为子模块内部记录，**本文档为跨子仓的集中索引与权威登记**。\
-> **文档版本**：v1.0.5\
-> **最后更新**： 2026-12-28\
+> **文档版本**：v1.0.6\
+> **最后更新**： 2026-12-29\
 > **上级文档**：[agent-linux 设计文档](README.md)\
 > **保密级别**：开源公开\
 > **SPDX-License-Identifier**：AGPL-3.0-or-later OR Apache-2.0\
@@ -202,6 +202,8 @@ agent-linux 不引入 MCS（Mixed Criticality Systems）配置——此为 seL4 
 | CXL 不可用        | 非 CXL 硬件              | 降级至本地内存         |
 | PMEM 不可用       | 非 PMEM 硬件             | 降级至 DRAM        |
 | airy 能力面无用户态出口 | tracepoint 计数与 `cap_used` 恒为 0，注入通道只读 | `airy-probe` 只读取证并如实报"不可写"；补调用点顺延 KRN-01（[01-ftrace-framework.md §10.5](../90-observability/01-ftrace-framework.md)） |
+| 部分机型无可用内建模拟麦克风 | 仅暴露 `Mic Jack` 且插孔未占用的机箱/主板 | 不强制切换全局双工 profile，避免把底噪当有效输入；录音使用外接或 USB 麦克风 |
+| ALSA codec 回声消除重采样提示 | 例如 ALC274 在 speex `module-echo-cancel` 启动时出现 resync 日志 | 噪声抑制源与录音链路仍可用；不改变模块参数，按基线日志观察 |
 
 ### 5.2 降级通知机制
 
@@ -494,6 +496,7 @@ ES-SEL4-3（服务用户态化）的落地风险待 1.0.1 阶段评估：
 | v1.0.3 | 2026-11-25 | 新增 §2.5 发行镜像与装机验收覆盖（0.0.5 发版后登记）：x86_64 全链含发行位；aarch64 组装与两条 UEFI 装机腿已通过、独立发行位自 0.0.6 起；riscv64 / loongarch64 仅有交叉构建的内核 RPM，ISO 侧因无原生运行器与闭包宿主架构约束未接线 |
 | v1.0.4 | 2026-12-10 | §8.5 落地产物行按源码树纠正：`build/airy-kernel.spec`、`meta-airymax/`、`custom/cfg_airymax/`、`ks-airymax.cfg` 已移除，改登记现承载路径 `distro/specs/kernel/airymaxos-kernel.spec`、`distro/specs/airymaxos-system.spec` 与 `distro/kickstart/*.ks` |
 | v1.0.5 | 2026-12-28 | 新增 §2.6 0.0.5 完全版范围与已登记边界：明确移出能力、记忆 L1/Logger Daemon 降级项、Anaconda text 安装器基线、riscv64/loongarch64 ISO 缺口、journald 厂商补丁清理边界与 Gitee 内核镜像状态 |
+| v1.0.6 | 2026-12-29 | §5.1 补记两项实机边界：仅有 `Mic Jack` 的机型不强制双工 profile、ALC274 echo-cancel 重采样提示（录音可用，纳入观测） |
 
 ***
 
