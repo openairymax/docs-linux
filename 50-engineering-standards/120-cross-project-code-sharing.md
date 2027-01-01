@@ -663,7 +663,7 @@ extern "C" {
 
 > **注意**：`IPC_RPC_MAGIC 0x52504300`（'RPC\0'）不在收敛范围——它是 payload 侧 RPC 子协议标识符（`ipc_rpc_header_t`），不是 IPC 传输层 magic，保留独立值。
 >
-> **L2 布局声明（[IND] 独立层）**：`ARE_IPC_MAGIC` 与 `AIRY_IPC_MAGIC` 共享同源 magic 值，但 L2 消息头布局 `are_ipc_message_header_t`（128B，14 字段）与 [SC] `struct airy_ipc_msg_hdr`（128B，9 字段）字段布局不同，属 IRON-9 [IND] 层——magic 同源、布局独立。
+> **L2 布局声明（[IND] 独立层）**：`ARE_IPC_MAGIC` 与 `AIRY_IPC_MAGIC` 共享同源 magic 值，但 L2 消息头布局 `are_ipc_message_header_t`（128B，14 字段）与 [SC] `struct airy_ipc_msg_hdr`（128B，11 字段，Layout C v4）字段布局不同，属 IRON-9 [IND] 层——magic 同源、布局独立。
 
 ### 4.2 任务描述符 magic 0x41475453 ('AGTS')
 
